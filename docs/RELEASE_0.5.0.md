@@ -18,3 +18,4 @@ Close the app before upgrading. Keep a backup of your sketches before opening th
 - Dark uses charcoal surfaces. Select Blue for both the interface and canvas for the navy appearance. Light remains available.
 - Drawing menus open at their controls. Underlay is narrower, and Fit works directly without a dropdown. Home centers the drawing without changing zoom.
 - Updated the drawing workspace, area controls, and report review. Check the destination report, sketch pages and area totals before sending to Appraise-It Pro.
+- Moving an attached closed area leaves the original area closed and preserves its dimensions and square footage. Select both areas to move them together.

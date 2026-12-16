@@ -135,7 +135,7 @@ pub fn region_ring(d: &Drawing, region: &Region) -> Vec<Pt> {
 
 /// `ownBoundaryLine(poly, index)`: give edge `index` a wall of its own running
 /// exactly along it, styled like the wall it borrowed.
-fn own_boundary_line(d: &mut Drawing, poly_index: usize, index: usize) {
+pub(crate) fn own_boundary_line(d: &mut Drawing, poly_index: usize, index: usize) {
     let (edge, start, end, poly_layer) = {
         let poly = &d.polygons[poly_index];
         (
@@ -190,7 +190,7 @@ fn own_boundary_line(d: &mut Drawing, poly_index: usize, index: usize) {
 }
 
 /// `edgeBorrowsPartOfWall(poly, index)`.
-fn edge_borrows_part_of_wall(d: &Drawing, poly: &Polygon, index: usize) -> bool {
+pub(crate) fn edge_borrows_part_of_wall(d: &Drawing, poly: &Polygon, index: usize) -> bool {
     let Some(line) = poly
         .edges
         .get(index)
