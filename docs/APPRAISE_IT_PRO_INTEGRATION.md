@@ -3,18 +3,21 @@
 ## Transfer sketch images on Windows
 
 1. Open a saved, editable report in Appraise-It Pro. Open or draw the sketch in
-   Sketch Rust.
-2. Choose **Help > Appraise-It Reports > Check open report** in Sketch Rust.
+   Sketchy.
+2. Choose **Review report** in the top bar (or **Help > Appraise-It Reports**),
+   then **Check open report** in Sketchy.
    Select the session in SFREP's picker and verify the report path and form.
-3. Choose **Preview sketch** and review the nonblank pages. Select **Send
-   sketch images**, or select the available area option and review the proposed
-   values before sending.
+3. Choose **Preview sketch** and review the nonblank pages. For an eligible
+   UAD 3.6 report, **Include area totals** starts checked and shows the current
+   and proposed values. Review them, then click **Send sketch and area totals**.
+   Clear the checkbox to send **Send sketch images** instead; that choice is
+   kept while switching preview pages.
 4. In Appraise-It Pro, review **Additional Sketch(es)** for UAD 3.6 reports
    or the new **Sketch** addenda for legacy reports. Review any updated area
    fields and save the report there.
 
 Each send submits one image per nonblank page in sketch page order and preserves
-existing sketches. Keep the editable drawing in a Sketchie or SKX file.
+existing sketches. Keep the editable drawing in a Sketchy or SKX file.
 
 The connector uses Appraise-It Pro 3.5 or later and its COM registration for the
 matching Windows architecture. It rechecks the destination in the selected
@@ -30,17 +33,21 @@ stops partway through, review the Sketch addenda and remove any incomplete
 transfer before retrying. The installed Appraise-It Pro application supplies
 the COM server.
 
-## Optional area totals
+## Area totals
 
-**Include area totals** defaults to off and is available on an editable UAD 3.6
-URAR with one dwelling, one living unit, and no ADUs. Sketch Rust sums the
+**Include area totals** starts checked on a fresh review of an editable UAD 3.6
+URAR with one dwelling, one living unit, and no ADUs. Sketchy sums the
 calculated net areas across all pages, then rounds each total to whole square
-feet. Enter area totals directly in Appraise-It Pro for legacy reports.
+feet. Review the proposed values before clicking **Send sketch and area totals**;
+then review and save the report in Appraise-It Pro. Clearing the checkbox
+switches that review to images only without changing the printed or PDF area
+totals, and a fresh eligible review starts checked again. Enter area totals
+directly in Appraise-It Pro for legacy reports.
 
 The transfer fills all six URAR area-breakdown fields (UAD 3.6 URAR Appendix
 F-1), in form order:
 
-| Sketch Rust area codes | Appraise-It Pro living-unit field |
+| Sketchy area codes | Appraise-It Pro living-unit field |
 | --- | --- |
 | `GLA1`–`GLA10` | `FinishedAreaAboveGrade` (10.003) |
 | `GLAN` | `FinishedAreaAboveGradeNonstandard` (10.004) |
@@ -52,11 +59,11 @@ F-1), in form order:
 Classify outlines before transfer. `GLAN`, `GLAU` and `BSMTN` are finished or
 unfinished area that F-1 reports outside the standard finished total; they are
 separate codes (not part of the `GLA`/`BSMT` totals) precisely so the area
-breakdown can report them on their own lines. Unclassified Sketchie areas,
+breakdown can report them on their own lines. Unclassified Sketchy areas,
 gross building area, garage, amenities, and other categories have no F-1 field
 and require manual entry. The preview shows each positive rounded total and the
 report value it will replace. Enter zeroes and clear report fields directly in
-Appraise-It Pro. Sketch Rust writes the fields through SFREP's
+Appraise-It Pro. Sketchy writes the fields through SFREP's
 [living-unit field API](https://api.sfrep.com/com/Sfrep.AppraiseIt.Client.Integration.Com.DataStore.FieldsIndexIntegrationCom.html),
 reading each one back and restoring the previous values if the whole transfer
 fails.
@@ -85,5 +92,5 @@ condo report also accepted both Sketch addenda in order.
 
 Use **File > Export as PNG** or **File > Export as PDF** for a manual attachment
 when the report lacks a supported sketch destination. Ask SFREP or Apex support to
-restore the original provider if an older Sketch Rust preview changed the report's
+restore the original provider if an older Sketchy preview changed the report's
 sketch button. Open existing AXF workfiles in the licensed Apex application.

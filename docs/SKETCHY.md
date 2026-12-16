@@ -1,7 +1,7 @@
 # Opening and saving Sketchie files
 
 Use **File > Open** to open a Sketchie 0.2 JSON workfile (`.sketchie.json`) or a
-SQLite revision store (`.sketchie`). Sketch Rust also opens earlier Sketchy
+SQLite revision store (`.sketchie`). Sketchie also opens earlier Sketchy
 0.2 workfiles and stores (`.sketchy.json` and `.sketchy`). It recognizes
 both formats by their contents and reports unsupported versions (draft 0.1 is no
 longer supported) and required extensions. [Property Hackers Sketchie draft 0.2](https://github.com/property-hackers/sketchie/blob/a33c0f4dcdfbeb19df743820e2c6b4be72aa13c4/SPEC.md)
@@ -18,7 +18,7 @@ Sketch converts the source units and structure placements, keeps circular arcs
 editable, and approximates ellipses with line segments. For 0.2, it clips holes,
 voids, and subtracting subdivisions to each space and counts overlaps once.
 Curved intersections use a polygon approximation. Gross living area
-classification requires review in Sketch Rust. To merge a single Sketchie page into an existing sketch,
+classification requires review in Sketchie. To merge a single Sketchie page into an existing sketch,
 use **File > Import...**.
 
 Openings become markers or footprints, including skylights and openings on hole

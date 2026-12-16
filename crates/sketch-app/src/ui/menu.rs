@@ -134,7 +134,7 @@ impl MenuSub {
                 ("shortcuts", "Keyboard shortcuts"),
                 ("appraise-it-reports", "Appraise-It guide"),
                 ("email", "Email support"),
-                ("about", "About Sketch Rust"),
+                ("about", "About Sketchy"),
             ],
         }
     }

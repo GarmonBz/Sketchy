@@ -1,6 +1,6 @@
 # RapidSketch and ACI Sketch files
 
-Sketch Rust opens and writes RapidSketch (`.rs`) and ACI Sketch (`.acisketch`)
+Sketchy opens and writes RapidSketch (`.rs`) and ACI Sketch (`.acisketch`)
 files. They are one format under two names.
 
 - **Import**: File > Import > ACI Sketch… or RapidSketch…, File > Open, or drop
@@ -32,7 +32,7 @@ The file is the .NET Remoting Binary Format (MS-NRBF) — what `BinaryFormatter`
 writes — holding a `RapidSketch.Sketch` object. It is neither encrypted nor
 compressed.
 
-Sketch Rust reads it with its own parser (`sketch-core/src/nrbf.rs`), which
+Sketchy reads it with its own parser (`sketch-core/src/nrbf.rs`), which
 builds a table of records and creates no .NET objects. Do not load untrusted
 sketch files with `BinaryFormatter`: it can be made to run code.
 

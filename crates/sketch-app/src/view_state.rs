@@ -243,6 +243,10 @@ pub struct View {
     pub filter_open: bool,
     /// The canvas's CSS size (`viewWidth`, `viewHeight`).
     pub canvas: (f64, f64),
+    /// Ruler inset painted inside the canvas widget (0 or RULER_THICKNESS).
+    /// Fit and center use the usable area inside the rulers; pointer
+    /// conversion keeps using the full canvas widget.
+    pub fit_inset: f64,
     /// `state.isPanning` + `state.panStart` (window px of the last move).
     pub pan_from: Option<(f64, f64)>,
     /// `state.spacePan` (Space held) / `state.spacePanned` (dragged since).
@@ -273,6 +277,7 @@ impl View {
             filters: [true; 6],
             filter_open: false,
             canvas: (canvas_w, canvas_h),
+            fit_inset: 0.0,
             pan_from: None,
             space_pan: false,
             space_panned: false,
@@ -371,6 +376,22 @@ impl View {
         (self.zoom / self.drawing_scale_factor() * 100.0).round() as i64
     }
 
+    /// Usable drawing size inside the ruler strips.
+    fn fit_size(&self) -> (f64, f64) {
+        let inset = self.fit_inset.max(0.0);
+        (
+            (self.canvas.0 - inset).max(1.0),
+            (self.canvas.1 - inset).max(1.0),
+        )
+    }
+
+    /// Centre of the usable drawing area (offset by inset / 2 from the widget
+    /// centre, i.e. 11 px each way when both 22 px rulers are visible).
+    fn fit_center(&self) -> (f64, f64) {
+        let inset = self.fit_inset.max(0.0);
+        ((self.canvas.0 + inset) / 2.0, (self.canvas.1 + inset) / 2.0)
+    }
+
     /// `zoomToWorldRect(min, max)`: fit with a 30px margin, zoom 0.1..10,
     /// then back to Select.
     pub fn zoom_to_world_rect(&mut self, min: World, max: World) {
@@ -379,13 +400,15 @@ impl View {
             return;
         }
         let margin = 30.0;
-        let zx = (self.canvas.0 - margin * 2.0) / (w * PPF);
-        let zy = (self.canvas.1 - margin * 2.0) / (h * PPF);
+        let (fw, fh) = self.fit_size();
+        let zx = (fw - margin * 2.0) / (w * PPF);
+        let zy = (fh - margin * 2.0) / (h * PPF);
         self.zoom = zx.min(zy).clamp(0.1, 10.0);
         let cx = (min.x + max.x) / 2.0;
         let cy = (min.y + max.y) / 2.0;
-        self.pan.0 = self.canvas.0 / 2.0 - cx * PPF * self.zoom;
-        self.pan.1 = self.canvas.1 / 2.0 + cy * PPF * self.zoom;
+        let (sx, sy) = self.fit_center();
+        self.pan.0 = sx - cx * PPF * self.zoom;
+        self.pan.1 = sy + cy * PPF * self.zoom;
         self.set_mode(Mode::Select);
     }
 
@@ -394,8 +417,9 @@ impl View {
         let Some((min, max)) = bounds else { return };
         let cx = (min.x + max.x) / 2.0;
         let cy = (min.y + max.y) / 2.0;
-        self.pan.0 = self.canvas.0 / 2.0 - cx * PPF * self.zoom;
-        self.pan.1 = self.canvas.1 / 2.0 + cy * PPF * self.zoom;
+        let (sx, sy) = self.fit_center();
+        self.pan.0 = sx - cx * PPF * self.zoom;
+        self.pan.1 = sy + cy * PPF * self.zoom;
     }
 
     /// `centerAndFit()` over the sketch bounds (None = no lines: no-op).
@@ -406,8 +430,9 @@ impl View {
             return;
         }
         let margin = 30.0;
-        let zx = (self.canvas.0 - margin * 2.0) / (ww.max(1.0) * PPF);
-        let zy = (self.canvas.1 - margin * 2.0) / (wh.max(1.0) * PPF);
+        let (fw, fh) = self.fit_size();
+        let zx = (fw - margin * 2.0) / (ww.max(1.0) * PPF);
+        let zy = (fh - margin * 2.0) / (wh.max(1.0) * PPF);
         self.zoom = zx.min(zy).clamp(0.1, 10.0);
         self.center_sketch(Some((min, max)));
     }

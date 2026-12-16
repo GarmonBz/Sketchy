@@ -190,6 +190,8 @@ pub struct DockState {
     pub symbol_search: String,
     /// The symbol shown in `#symbol-preview`.
     pub preview: Option<String>,
+    /// Symbols picked during this session, newest first (Insert > Recent).
+    pub recent_symbols: Vec<String>,
     /// Calcs groups the user collapsed (empty = all expanded, as the original
     /// opens them).
     pub calcs_collapsed: std::collections::HashSet<String>,
@@ -230,6 +232,7 @@ impl Default for DockState {
             symbol_category: "favorites".into(),
             symbol_search: String::new(),
             preview: None,
+            recent_symbols: Vec::new(),
             calcs_collapsed: Default::default(),
             calcs_expanded: Default::default(),
             layer_drag: None,
@@ -350,6 +353,11 @@ impl DockState {
         }
         match self.symbol_category.as_str() {
             "favorites" => favorite_items(),
+            "recent" => self
+                .recent_symbols
+                .iter()
+                .filter_map(|id| ix.by_id(id))
+                .collect(),
             "__all__" => every_category().collect(),
             key => ix.items(key).to_vec(),
         }
@@ -417,7 +425,12 @@ impl DockState {
             DockMsg::SymbolSearch(q) => self.symbol_search = q,
             // startSymbolPlacement(id) arrives with screen 8; it re-renders the
             // list, so no row keeps `.active` — only the preview stays.
-            DockMsg::SymbolPick(id) => self.preview = Some(id),
+            DockMsg::SymbolPick(id) => {
+                self.recent_symbols.retain(|existing| existing != &id);
+                self.recent_symbols.insert(0, id.clone());
+                self.recent_symbols.truncate(8);
+                self.preview = Some(id);
+            }
             // The App opens the two library managers before the dock sees
             // these.
             DockMsg::EditTextLibrary | DockMsg::OrganizeSymbols => {}

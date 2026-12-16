@@ -14,7 +14,7 @@ while [[ $# -gt 0 ]]; do
     --skip-build) SKIP_BUILD=1; shift ;;
     -h|--help)
       echo "Usage: $0 [--skip-build]"
-      echo "  Produces dist/macos/Sketch Rust.app (Apple Silicon)."
+      echo "  Produces dist/macos/Sketchy.app (Apple Silicon)."
       exit 0
       ;;
     *)
@@ -42,11 +42,11 @@ fi
 
 APP_SRC=$(find target/aarch64-apple-darwin/release/bundle -name '*.app' | head -1)
 mkdir -p dist/macos
-rm -rf "dist/macos/Sketch Rust.app"
-cp -R "$APP_SRC" "dist/macos/Sketch Rust.app"
+rm -rf "dist/macos/Sketchy.app"
+cp -R "$APP_SRC" "dist/macos/Sketchy.app"
 
-MACOS_DIR="dist/macos/Sketch Rust.app/Contents/MacOS"
-RESOURCES_DIR="dist/macos/Sketch Rust.app/Contents/Resources"
+MACOS_DIR="dist/macos/Sketchy.app/Contents/MacOS"
+RESOURCES_DIR="dist/macos/Sketchy.app/Contents/Resources"
 mkdir -p "$RESOURCES_DIR"
 cp -f assets/symbols.json "$RESOURCES_DIR/symbols.json"
 cp -f assets/symbols.json "$RESOURCES_DIR/symbols.original.json"
@@ -57,5 +57,5 @@ file "$MACOS_DIR/sketch-app"
 test -f "$RESOURCES_DIR/symbols.json"
 # CoreBluetooth kills a bundled app that lacks this key when DISTO scans.
 plutil -extract NSBluetoothAlwaysUsageDescription raw \
-  "dist/macos/Sketch Rust.app/Contents/Info.plist" >/dev/null
-echo "Packaged: dist/macos/Sketch Rust.app"
+  "dist/macos/Sketchy.app/Contents/Info.plist" >/dev/null
+echo "Packaged: dist/macos/Sketchy.app"

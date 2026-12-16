@@ -1,4 +1,4 @@
-//! Headless end-to-end tests for the Sketch Rust UI.
+//! Headless end-to-end tests for the Sketchy UI.
 
 use crate::dialog::DialogMsg;
 use crate::e2e_support::{harness_next_at, state, VIEWPORT};
@@ -46,7 +46,7 @@ fn next_shell_boots_at_all_four_sizes() {
         let app = state(harness);
         assert_eq!(app.window_size, iced::Size::new(w, h));
         assert_eq!(SizeClass::of(app.window_size.width), expected_class);
-        assert_eq!(app.window_title(), "Sketch Rust - Untitled");
+        assert_eq!(app.window_title(), "Sketchy - Untitled");
     }
 }
 
@@ -62,7 +62,7 @@ fn p1_gallery_renders_all_three_themes_and_both_densities() {
         harness.send(Message::Ui(UiMsg::SetDensity(Density::Touch)));
         harness.send(Message::Ui(UiMsg::SetDensity(Density::Comfortable)));
         harness.send(Message::Ui(UiMsg::SetGallery(true)));
-        assert!(harness.shows("Sketch Rust UI Kit Gallery"));
+        assert!(harness.shows("Sketchy UI Kit Gallery"));
         assert!(harness.shows("COMFORTABLE (44 / 36 / 32 / 62×58)"));
         assert!(harness.shows("TOUCH (56 / 48 / 44 / 68×68)"));
 
@@ -72,7 +72,7 @@ fn p1_gallery_renders_all_three_themes_and_both_densities() {
 
     let mut harness = harness_next_at(VIEWPORT);
     harness.send(Message::Ui(UiMsg::SetGallery(true)));
-    assert!(harness.shows("Sketch Rust UI Kit Gallery"));
+    assert!(harness.shows("Sketchy UI Kit Gallery"));
     harness.send(Message::Ui(UiMsg::SetGallery(false)));
     assert!(harness.shows("Untitled"));
     assert!(harness.shows("Search commands"));
@@ -425,7 +425,7 @@ fn p4_pages_rename_search_undo_redo_and_export_work_at_all_sizes() {
         assert_eq!(app.file_name, "Oak Street");
         assert_eq!(app.pages.len(), 1);
         assert_eq!(app.drawing.lines.len(), 1);
-        assert_eq!(app.window_title(), "Sketch Rust - Oak Street");
+        assert_eq!(app.window_title(), "Sketchy - Oak Street");
     }
 
     // Visual captures of tab context menu and anchored Undo history popup on Wide.
@@ -839,7 +839,7 @@ fn areas_and_layers_show_as_one_tree_with_a_folder_button() {
     tree_harness!(h);
     // The area row: its name, and its type and size on a second line.
     assert!(h.shows("Undefined Area"));
-    assert!(h.shows("Needs a type · 100.0 sf"));
+    assert!(h.shows("Needs a type") && h.shows("100.0 sf"));
     // The folder row, and the plain layer that holds loose work (under Layers).
     assert!(h.shows("Layer"));
     assert!(h.shows("Layers"));
@@ -909,7 +909,7 @@ fn clicking_an_area_row_selects_the_area_and_leaves_the_active_layer_alone() {
         draw_closed_square(&mut p);
         state(p).layers.active.clone()
     };
-    h.script(&["click \"Needs a type · 100.0 sf\""]);
+    h.script(&["click \"Needs a type\""]);
     assert!(h.shows("Base area"), "the click opens the area's numbers");
     let app = state(h);
     assert!(app.selection.polys.contains(&poly));
@@ -983,7 +983,30 @@ fn dragging_a_rows_grip_over_another_row_moves_it_there() {
     h.send(Message::Ui(UiMsg::ToggleLedgerLayers));
     // The grip of the Layer 1 row (left edge, fourth row), released over the
     // lower half of the area row: Layer 1 lands below it, in the same folder.
-    h.script(&["press (21, 247)", "move (120, 200)", "release (120, 200)"]);
+    let (layer1_y, area_y) = {
+        let app = state(h);
+        let bounds = |needle: &str| {
+            crate::e2e_support::text_bounds(&app, VIEWPORT, needle)
+                .unwrap_or_else(|| panic!("missing row {needle}"))
+        };
+        let layer1 = bounds("Layer 1");
+        let detail = bounds("Needs a type");
+        (
+            layer1.y + layer1.height / 2.0,
+            detail.y + detail.height - 4.0,
+        )
+    };
+    let mut h = harness_next_at(VIEWPORT);
+    draw_closed_square(&mut h);
+    h.send(Message::LayerNewFolder);
+    h.send(Message::LayerRenameCommit);
+    h.send(Message::LayerMoveTo(area.clone(), Some(folder.clone())));
+    h.send(Message::Ui(UiMsg::ToggleLedgerLayers));
+    h.script(&[
+        &format!("press (21, {layer1_y:.1})"),
+        &format!("move (120, {area_y:.1})"),
+        &format!("release (120, {area_y:.1})"),
+    ]);
     let app = state(h);
     assert_eq!(
         app.layers.layer("layer-1").unwrap().parent_id.as_deref(),
@@ -1052,26 +1075,49 @@ fn listed_codes(app: &crate::App) -> Vec<String> {
 #[test]
 fn a_carried_area_row_lands_where_the_pointer_lets_go() {
     let file = four_area_sketch();
-    // The bottom row, GLA1, carried by its grip.
+    // The bottom row, GLA1, carried by its grip. Target y positions come from
+    // the laid-out text bounds rather than fixed pixels.
+    let probe = {
+        let mut h = harness_next_at(VIEWPORT);
+        h.send(Message::FileDropped(file.clone()));
+        h.send(Message::Key(KeyCmd::Escape));
+        let app = state(h);
+        let rows: Vec<(&str, iced::Rectangle)> = ["DK", "PORCH", "GAR", "GLA1"]
+            .into_iter()
+            .map(|code| {
+                (
+                    code,
+                    crate::e2e_support::text_bounds(&app, VIEWPORT, code)
+                        .unwrap_or_else(|| panic!("missing {code} row")),
+                )
+            })
+            .collect();
+        rows
+    };
+    let y_of = |code: &str| {
+        let (_, r) = probe.iter().find(|(c, _)| *c == code).unwrap();
+        r.y + r.height / 2.0
+    };
+    let grip_y = y_of("GLA1");
     for (what, (x, y), want) in [
         (
             "the near half of its neighbour, over the eye button",
-            (178.0, 270.0),
+            (178.0, y_of("GAR") + 12.0),
             ["DK", "PORCH", "GLA1", "GAR"],
         ),
         (
             "the upper half of the top row",
-            (100.0, 140.0),
+            (100.0, y_of("DK") - 12.0),
             ["GLA1", "DK", "PORCH", "GAR"],
         ),
         (
             "the lower half of a row further up",
-            (225.0, 218.0),
+            (225.0, y_of("PORCH") + 12.0),
             ["DK", "PORCH", "GLA1", "GAR"],
         ),
         (
             "the upper half of a row further up",
-            (100.0, 192.0),
+            (100.0, y_of("PORCH") - 12.0),
             ["DK", "GLA1", "PORCH", "GAR"],
         ),
     ] {
@@ -1079,7 +1125,7 @@ fn a_carried_area_row_lands_where_the_pointer_lets_go() {
         h.send(Message::FileDropped(file.clone()));
         h.send(Message::Key(KeyCmd::Escape));
         h.script(&[
-            "press (21, 306)",
+            &format!("press (21, {grip_y:.1})"),
             &format!("move ({x:.1}, {y:.1})"),
             &format!("release ({x:.1}, {y:.1})"),
         ]);
@@ -1793,7 +1839,7 @@ fn areas_and_layers_tree_screenshots() {
         tree_harness!(h);
         h.send(Message::Ui(UiMsg::SetDensity(density)));
         h.send(Message::LayerMoveTo(area.clone(), Some(folder.clone())));
-        h.script(&["click \"Needs a type · 100.0 sf\""]);
+        h.script(&["click \"Needs a type\""]);
         let shot = h.screenshot_in("e2e-next", &format!("areas-layers-tree-{label}"));
         assert!(shot.exists());
     }
@@ -1840,7 +1886,7 @@ fn p6_ledger_drawn_types_layers_totals_and_resize_across_sizes() {
             h_app.script(&["click \"Areas\""]);
         }
         assert!(
-            h_app.shows("Needs a type · 100.0 sf"),
+            h_app.shows("Needs a type") && h_app.shows("100.0 sf"),
             "undefined area row missing at {label}"
         );
 
@@ -1882,7 +1928,7 @@ fn p6_ledger_drawn_types_layers_totals_and_resize_across_sizes() {
         );
         h_app.script(&["click \"Drawn\""]);
         assert!(
-            h_app.shows("GLA1 · 100.0 sf"),
+            h_app.shows("GLA1") && h_app.shows("100.0 sf"),
             "typed area row missing after defining GLA1 at {label}"
         );
         assert!(
@@ -1921,7 +1967,7 @@ fn p6_ledger_drawn_types_layers_totals_and_resize_across_sizes() {
             crate::area_workflow::Msg::ConfirmDelete("GLA1".into()),
         ));
         assert!(
-            h_app.shows("Needs a type · 100.0 sf"),
+            h_app.shows("Needs a type") && h_app.shows("100.0 sf"),
             "Deleting GLA1 should revert area to Needs a type at {label}"
         );
 
@@ -1968,7 +2014,7 @@ fn p6_ledger_drawn_types_layers_totals_and_resize_across_sizes() {
         h.send(Message::DockDragRelease);
         h.send(Message::Ui(UiMsg::TypeFilterChanged(String::new())));
         h.script(&["click \"Drawn\""]);
-        assert!(h.shows("GAR · 100.0 sf"));
+        assert!(h.shows("GAR") && h.shows("100.0 sf"));
         assert!(h.shows("Garage"));
 
         // Dragging Wide ledger resize handle updates ledger_width and canvas_rect().
@@ -2871,7 +2917,7 @@ fn p8_insert_drawer_symbols_and_labels_across_sizes() {
 fn measurement_format_applies_to_the_sketch_and_saves_with_it() {
     let mut harness = harness_next_at(VIEWPORT);
     draw_closed_square(&mut harness);
-    harness.script(&["click \"Show\"", "click \"Feet and inches\""]);
+    harness.script(&["click \"Display\"", "click \"Feet and inches\""]);
     let mut app = state(harness);
     assert_eq!(app.drawing.options.units.length(10.5), "10' 6\"");
     let _ = app.update(Message::Status(StatusMsg::PageAdd));
@@ -2894,14 +2940,20 @@ fn zoom_fence_button_zooms_to_a_dragged_rectangle() {
         let canvas = crate::ui::layout::canvas_rect(&initial);
         let mut harness = harness_next_at(size);
 
-        // The magnifier is the icon between plus and Fit in the top-left bar.
+        // The magnifier is the icon between plus and Fit: in the fixed Wide
+        // view row, or in the floating controls lane on smaller layouts.
         let chrome = crate::ui::layout::DrawingChrome::for_app(&initial);
-        let row_idx = crate::ui::controls::zoom_row(&initial).saturating_sub(1) as f32;
-        let button_y = canvas.y
-            + crate::ui::layout::CHROME_INSET
-            + row_idx * (chrome.control_height + crate::ui::tokens::SPACE_1)
-            + chrome.control_height / 2.0;
-        let button = format!("click ({}, {})", canvas.x + 125.0, button_y);
+        let button_y = if crate::ui::layout::SizeClass::of(w) == crate::ui::layout::SizeClass::Wide
+        {
+            crate::ui::layout::DOC_BAR_H + crate::ui::layout::VIEW_ROW_H / 2.0
+        } else {
+            let row_idx = crate::ui::controls::zoom_row(&initial).saturating_sub(1) as f32;
+            canvas.y
+                + crate::ui::layout::CHROME_INSET
+                + row_idx * (chrome.control_height + crate::ui::tokens::SPACE_1)
+                + chrome.control_height / 2.0
+        };
+        let button = format!("click ({}, {})", canvas.x + 135.0, button_y);
         let center = canvas.center() + iced::Vector::new(35.0, 25.0);
         let selected = initial.view.to_world(
             f64::from(center.x - canvas.x),
@@ -2989,6 +3041,7 @@ fn drawing_chrome_laid_out_controls_never_overlap_the_tray() {
                     width: r.width + pad * 2.0,
                     height: r.height + pad * 2.0,
                 };
+                let wide = SizeClass::of(w) == SizeClass::Wide;
                 let tray_card = expanded(tray, if compact { 0.0 } else { 6.0 });
                 for control in [zoom, snap] {
                     let card = expanded(control, 4.0);
@@ -3000,20 +3053,49 @@ fn drawing_chrome_laid_out_controls_never_overlap_the_tray() {
                         !overlaps,
                         "overlap at {w} {density:?} inspector={inspect}: {card:?} vs {tray_card:?}"
                     );
-                    assert!(
-                        control.x >= canvas.x
-                            && control.x + control.width <= canvas.x + canvas.width + 0.5,
-                        "control outside canvas at {w}: {control:?} vs {canvas:?}"
-                    );
+                    if wide {
+                        let areas_w = app.ui.effective_ledger_width();
+                        assert!(
+                            control.x >= areas_w
+                                && control.x + control.width <= w + 0.5
+                                && control.y >= crate::ui::layout::DOC_BAR_H
+                                && control.y + control.height
+                                    <= crate::ui::layout::DOC_BAR_H
+                                        + crate::ui::layout::VIEW_ROW_H
+                                        + 0.5,
+                            "control outside view row at {w}: {control:?}"
+                        );
+                    } else {
+                        assert!(
+                            control.x >= canvas.x
+                                && control.x + control.width <= canvas.x + canvas.width + 0.5,
+                            "control outside canvas at {w}: {control:?} vs {canvas:?}"
+                        );
+                    }
                 }
                 assert!(
                     zoom.intersection(&snap).is_none(),
                     "top controls overlap at {w}"
                 );
-                assert!(
-                    tray.x >= canvas.x && tray.x + tray.width <= canvas.x + canvas.width + 0.5,
-                    "tray outside canvas at {w}: {tray:?}"
-                );
+                if wide {
+                    assert!(
+                        tray.x >= 0.0 && tray.x + tray.width <= w + 0.5,
+                        "tray outside window at {w}: {tray:?}"
+                    );
+                    assert!(
+                        tray.y >= height - crate::ui::layout::DOCK_H - 0.5,
+                        "tray not in dock band at {w}: {tray:?}"
+                    );
+                    assert!(
+                        tray.width >= 788.0,
+                        "Wide dock hides tools at {w} {density:?}: {tray:?}"
+                    );
+                } else {
+                    assert!(
+                        tray.x >= canvas.x && tray.x + tray.width <= canvas.x + canvas.width + 0.5,
+                        "tray outside canvas at {w}: {tray:?} vs {canvas:?}"
+                    );
+                }
             }
         }
     }
@@ -3034,12 +3116,12 @@ fn help_about_is_reachable_in_short_windows() {
             h.send(Message::Ui(UiMsg::CloseOverlays));
             h.script(&["click \"Menu\""]);
             h.send(Message::Ui(UiMsg::MenuSub(Some(MenuSub::Help))));
-            assert!(h.shows("About Sketch Rust"), "About missing at {name}");
+            assert!(h.shows("About Sketchy"), "About missing at {name}");
             h
         };
         // A click lands only on a row that is laid out inside the window.
         let mut h = open_help();
-        h.script(&["click \"About Sketch Rust\""]);
+        h.script(&["click \"About Sketchy\""]);
         assert!(
             h.shows(&crate::about_text()),
             "About did not open at {name}"
@@ -3069,7 +3151,7 @@ fn drawing_chrome_buttons_and_popovers_work_after_reflow() {
         h.script(&["click \"100%\""]);
         assert!(h.shows("Zoom & Scale"));
         h.send(Message::Ui(UiMsg::CloseOverlays));
-        h.script(&["click \"Show\""]);
+        h.script(&["click \"Display\""]);
         assert!(h.shows("Dimensions"));
         h.send(Message::Ui(UiMsg::CloseOverlays));
         // Clicking active Pan opens its flyout at the tray, clear of the
@@ -3093,7 +3175,18 @@ fn p9_controls_length_strip_and_area_chooser_across_sizes() {
             assert!(harness.shows("100%"), "zoom pct missing at {label}");
             assert!(harness.shows("Grid"), "Grid pill missing at {label}");
             assert!(harness.shows("Snap"), "Snap pill missing at {label}");
-            assert!(harness.shows("Show"), "Show pill missing at {label}");
+            let display_label = if matches!(
+                crate::ui::layout::SizeClass::of(w),
+                crate::ui::layout::SizeClass::Wide
+            ) {
+                "Display"
+            } else {
+                "Show"
+            };
+            assert!(
+                harness.shows(display_label),
+                "Display/Show pill missing at {label}"
+            );
             assert!(harness.shows("Dims: Out"), "Dims pill missing at {label}");
             assert!(harness.shows("0°"), "North pill missing at {label}");
 
@@ -3114,12 +3207,9 @@ fn p9_controls_length_strip_and_area_chooser_across_sizes() {
             }
 
             let mut harness = harness_next_at(iced::Size::new(w, h));
-            harness.send(Message::Ui(UiMsg::ToggleControlsPopover(
-                crate::ui::ControlsPopover::Fit,
-            )));
-            assert!(harness.shows("Center & Fit"));
-            harness.script(&["click \"Zoom Fence\""]);
-            assert_eq!(state(harness).view.mode, Mode::ZoomFence);
+            harness.script(&["click \"Fit\""]);
+            assert!(!harness.shows("Center & Fit"));
+            assert!(state(harness).ui.controls_popover.is_none());
 
             // Add Page 2 first so Underlay chip appears and per-page grid starts true.
             let mut harness = harness_next_at(iced::Size::new(w, h));
@@ -3143,8 +3233,8 @@ fn p9_controls_length_strip_and_area_chooser_across_sizes() {
             assert!(harness.shows("1/4'"));
             harness.send(Message::Ui(UiMsg::CloseOverlays));
 
-            // Show popover (6 filters) & Dimensions cycle.
-            harness.script(&["click \"Show\""]);
+            // Display popover (6 filters, underlay) & Dimensions cycle.
+            harness.script(&[&format!("click {display_label:?}")]);
             assert!(harness.shows("Show in sketch"));
             harness.script(&["click \"Symbols\""]);
             harness.send(Message::Ui(UiMsg::CloseOverlays));
@@ -4382,7 +4472,7 @@ fn p13_start_screen_dialogs_and_guide_across_sizes() {
             ReportStatus::Open("124 Maple St · File #441".into()),
         ))));
         assert!(
-            harness.shows("Start a sketch"),
+            harness.shows("Open file"),
             "start screen header missing at {label}"
         );
         assert!(harness.shows("New sketch"));
@@ -4396,7 +4486,7 @@ fn p13_start_screen_dialogs_and_guide_across_sizes() {
     {
         let mut harness = harness_next_at(VIEWPORT);
         harness.send(Message::Ui(UiMsg::Start(StartMsg::Open)));
-        assert!(harness.shows("Start a sketch"));
+        assert!(harness.shows("Open file"));
         harness.send(Message::Ui(UiMsg::Start(StartMsg::NewSketch)));
         assert!(!state(harness).ui.start.open);
     }
@@ -5353,6 +5443,59 @@ fn readme_floor_plan_screenshot() {
 }
 
 #[test]
+fn narrow_medium_windows_expose_a_labeled_more_tool_menu() {
+    let mut h = harness_next_at(iced::Size::new(760.0, 900.0));
+    assert!(h.shows("More"));
+    h.script(&["click \"More\""]);
+    assert!(h.shows("More tools"));
+    h.script(&["click \"Pan\""]);
+    let app = state(h);
+    assert_eq!(app.view.mode, Mode::Pan);
+    assert!(!app.ui.overflow_menu);
+    assert!(!app.ui.tray_flyout.is_some());
+
+    // 896 px is the exact Touch tray fit threshold (872 + 2 x 12).
+    let mut narrow_touch = harness_next_at(iced::Size::new(895.0, 900.0));
+    narrow_touch.send(Message::Ui(UiMsg::SetDensity(Density::Touch)));
+    assert!(narrow_touch.shows("More"));
+    let mut wide_enough_touch = harness_next_at(iced::Size::new(896.0, 900.0));
+    wide_enough_touch.send(Message::Ui(UiMsg::SetDensity(Density::Touch)));
+    assert!(!wide_enough_touch.shows("More"));
+}
+
+#[cfg(windows)]
+#[test]
+fn review_report_opens_from_the_top_bar_and_routes_through_the_review_owner() {
+    use crate::appraise_it::{AreaTarget, Report, ReportStatus};
+    use crate::guide::GuideMsg;
+    let mut h = harness_next_at(VIEWPORT);
+    h.script(&["click \"Review report\""]);
+    assert!(h.shows("Back to sketch"));
+    assert!(h.shows("Review report"));
+    assert!(h.shows("Check open report"));
+    let app = state(h);
+    assert!(app.guide.review_open);
+    assert!(!app.guide.open);
+
+    let mut h = harness_next_at(VIEWPORT);
+    h.send(Message::Guide(GuideMsg::OpenReview));
+    h.send(Message::Guide(GuideMsg::ReportChecked(
+        0,
+        Ok(ReportStatus::Open(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        )),
+    )));
+    assert!(h.shows("Connected"));
+    assert!(h.shows("Change report"));
+    assert!(h.shows("Preview sketch"));
+    let shot = h.screenshot_in("e2e-next", "report-review-empty");
+    assert!(shot.exists());
+    h.send(Message::Guide(GuideMsg::Close));
+    assert!(!state(h).guide.review_open);
+}
+
+#[test]
 fn dark_palette_on_dark_drawing_background_screenshots() {
     use crate::canvas_theme::{self, CanvasTheme};
 
@@ -5376,8 +5519,8 @@ fn dark_palette_on_dark_drawing_background_screenshots() {
         assert_eq!(canvas_theme::current(), CanvasTheme::Dark);
         assert_eq!(
             CanvasTheme::Dark.bg(),
-            iced::Color::from_rgb8(0x0f, 0x14, 0x1a),
-            "the dark drawing background is #0F141A"
+            iced::Color::from_rgb8(0x11, 0x14, 0x19),
+            "the dark drawing background is #111419"
         );
         let name = if selected {
             "p14-dark-canvas-selected-wide"
@@ -5506,4 +5649,377 @@ fn an_area_picked_at_the_right_edge_stays_clear_of_the_docked_inspector() {
         right <= docked,
         "the area ends at {right:.0}, inside the {docked:.0} px left of the Inspector"
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn first_report_page_is_safe_and_switching_preserves_images_only() {
+    use crate::appraise_it::{AreaTarget, Report, ReportStatus};
+    use crate::guide::GuideMsg;
+    use iced::widget::image::Handle;
+    let mut h = harness_next_at(VIEWPORT);
+    h.send(Message::Guide(GuideMsg::OpenReview));
+    h.send(Message::Guide(GuideMsg::ReportChecked(
+        0,
+        Ok(ReportStatus::Open(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        )),
+    )));
+    let mut app = state(h);
+    let _ = app.guide.preview_sketch(
+        vec![(1, "<svg/>".into()), (2, "<svg/>".into())],
+        Ok([Some(2016), None, None, None, None, None]),
+    );
+    app.guide.floors = vec![("First floor".into(), 1344.), ("Second floor".into(), 672.)];
+    let _ = app.guide.update(GuideMsg::SketchRendered(
+        app.guide.review_id,
+        Ok(vec![
+            (1, Handle::from_bytes(vec![1])),
+            (2, Handle::from_bytes(vec![2])),
+        ]),
+    ));
+    assert!(app.guide.include_areas);
+    let find = |app: &crate::App, label: &str| {
+        crate::e2e_support::text_bounds(app, VIEWPORT, label).is_some()
+    };
+    assert!(find(&app, "PROPOSED"));
+    assert!(find(&app, "2,016 sf"));
+    let _ = app.guide.update(GuideMsg::IncludeAreas(false));
+    let _ = app.guide.update(GuideMsg::ReviewPage(1));
+    assert!(find(&app, "2,016.0 sf"));
+    assert!(!find(&app, "PROPOSED"));
+    assert!(!app.guide.include_areas);
+}
+
+#[cfg(windows)]
+#[test]
+fn desktop_review_uses_the_two_drawn_floors() {
+    use crate::appraise_it::{AreaTarget, Report, ReportStatus};
+    use crate::guide::GuideMsg;
+
+    use crate::area_workflow::Msg as AreaMsg;
+    use sketch_core::geometry::Pt;
+
+    fn walls(app: &mut crate::App, mode: Mode, pts: &[(f64, f64)]) {
+        let _ = app.set_mode(mode);
+        let ctx = crate::drawing::DrawCtx {
+            snap: false,
+            ..app.draw_ctx()
+        };
+        // Plan coordinates run down the page; the drawing's y runs up.
+        app.drawing.pen_down_at(Pt::new(pts[0].0, -pts[0].1), ctx);
+        for &(x, y) in &pts[1..] {
+            let before = app.drawing.lines.last().map(|l| l.id);
+            app.drawing.click(Pt::new(x, -y), ctx);
+            app.finish_wall_commit(before);
+        }
+        let _ = app.update(Message::Key(KeyCmd::Escape));
+    }
+
+    // Two floors with a garage, deck and porch outside GLA.
+    let (mut app, _) = crate::App::boot(1.0);
+
+    app.pages.set_page_name(0, "First floor");
+    let areas: [(&str, &[(f64, f64)]); 4] = [
+        (
+            "GLA1",
+            &[(0., 0.), (42., 0.), (42., 32.), (0., 32.), (0., 0.)],
+        ),
+        (
+            "GAR",
+            &[(42., 10.), (64., 10.), (64., 32.), (42., 32.), (42., 10.)],
+        ),
+        (
+            "DK",
+            &[(19., -10.), (37., -10.), (37., 0.), (19., 0.), (19., -10.)],
+        ),
+        (
+            "PORCH",
+            &[(10., 32.), (26., 32.), (26., 38.), (10., 38.), (10., 32.)],
+        ),
+    ];
+    for (code, pts) in areas {
+        let known: std::collections::BTreeSet<i64> =
+            app.drawing.polygons.iter().map(|p| p.id).collect();
+        walls(&mut app, Mode::DrawExterior, pts);
+        let new = app
+            .drawing
+            .polygons
+            .iter()
+            .map(|p| p.id)
+            .find(|id| !known.contains(id))
+            .unwrap_or_else(|| panic!("{code} closes"));
+        app.selection.clear();
+        app.selection.polys.insert(new);
+        let _ = app.update(Message::AreaWorkflow(AreaMsg::AssignSelected(code.into())));
+    }
+
+    let porch = *app.selection.polys.iter().next().unwrap();
+    app.selection.clear();
+    app.add_page();
+    app.pages.set_page_name(1, "Second floor");
+    walls(
+        &mut app,
+        Mode::DrawExterior,
+        &[(0., 0.), (28., 0.), (28., 24.), (0., 24.), (0., 0.)],
+    );
+    app.selection.polys.insert(app.drawing.polygons[0].id);
+    let _ = app.update(Message::AreaWorkflow(AreaMsg::AssignSelected(
+        "GLA2".into(),
+    )));
+    app.go_to_page(0);
+    let model = app.build_save_model();
+    let dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/desktop-review");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Cedar Lane.json");
+    std::fs::write(&file, serde_json::to_vec(&model).unwrap()).unwrap();
+    // iced_test consumes the widget cache on capture. Use a fresh window per view.
+    let capture = std::env::var_os("SKETCHIE_CAPTURE_DESKTOP").is_some();
+    for scene in ["draw", "inspect", "start", "insert", "review", "images"] {
+        if !capture && !matches!(scene, "insert" | "review") {
+            continue;
+        }
+
+        let viewport = if scene == "inspect" {
+            iced::Size::new(1180., 768.)
+        } else {
+            iced::Size::new(1440., 900.)
+        };
+        let mut h = harness_next_at(viewport);
+        h.send(Message::FileDropped(file.clone()));
+        h.send(Message::PopupMenu(PopupMsg::Interface(
+            InterfaceTheme::Dark,
+        )));
+        h.send(Message::PopupMenu(PopupMsg::Canvas(
+            crate::canvas_theme::CanvasTheme::Dark,
+        )));
+        h.send(Message::Ui(UiMsg::ToggleRulers));
+        h.send(Message::Key(KeyCmd::CenterFit));
+        h.send(Message::Key(KeyCmd::Select));
+        match scene {
+            "draw" => {
+                h.send(Message::Key(KeyCmd::DrawExterior));
+            }
+            "inspect" => {
+                h.send(Message::CalcsArea(porch));
+                h.send(Message::Key(KeyCmd::CenterFit));
+            }
+            "start" => h.send(Message::Ui(UiMsg::Start(crate::ui::start::Msg::Open))),
+            "insert" => {
+                h.script(&["click \"Insert\"", "click \"Pin\""]);
+            }
+            _ => {
+                h.send(Message::Guide(GuideMsg::OpenReview));
+                h.send(Message::Guide(GuideMsg::ReportChecked(
+                    0,
+                    Ok(ReportStatus::Open(
+                        Report::test_eligible_report(),
+                        Ok(AreaTarget::test_target()),
+                    )),
+                )));
+                h.send(Message::Guide(GuideMsg::PreviewSketch));
+                for _ in 0..400 {
+                    if h.shows("PROPOSED") {
+                        break;
+                    }
+                    h.wait(150);
+                }
+                assert!(h.shows("PROPOSED"));
+                if scene == "images" {
+                    h.send(Message::Guide(GuideMsg::IncludeAreas(false)));
+                }
+            }
+        }
+        if capture {
+            h.wait(4500);
+            h.screenshot_in("desktop-review", scene);
+        }
+        if scene == "insert" {
+            let mut app = state(h);
+            assert!(crate::ui::layout::pinned_insert_active(&app));
+            let (_, max) = app.sketch_view_bounds().unwrap();
+            let right = app.view.to_screen(max).0;
+            assert!(
+                right < f64::from(app.canvas_rect().width),
+                "content under Insert"
+            );
+            app.view.zoom *= 1.15;
+            app.view.pan.0 -= 25.0;
+            let manual = (app.view.zoom, app.view.pan);
+            let _ = app.update(Message::Ui(UiMsg::ToggleDrawerPin));
+            assert_eq!(manual, (app.view.zoom, app.view.pan));
+            continue;
+        }
+        if scene != "images" && scene != "review" {
+            continue;
+        }
+        let app = state(h);
+        assert_eq!(app.guide.include_areas, scene == "review");
+        assert_eq!(app.guide.sketch_preview.len(), 2);
+        assert_eq!(
+            app.guide.floors,
+            vec![("First floor".into(), 1344.), ("Second floor".into(), 672.)]
+        );
+        let (pages, totals, _) = app.appraise_it_sketch();
+        assert_eq!(
+            app.guide.reviewed_source,
+            Some(crate::App::review_fingerprint(&pages, &totals))
+        );
+        assert_eq!(totals.unwrap()[0], Some(2016));
+    }
+}
+
+#[test]
+fn drawing_dropdown_follows_underlay_button() {
+    use crate::e2e_support::text_bounds;
+    for (width, density, ledger) in [
+        (1638., Density::Comfortable, 280.),
+        (1280., Density::Touch, 350.),
+        (920., Density::Comfortable, 300.),
+    ] {
+        let size = iced::Size::new(width, 960.);
+        let mut h = harness_next_at(size);
+        h.send(Message::Ui(UiMsg::SetDensity(density)));
+        h.send(Message::Status(StatusMsg::PageAdd));
+        let mut app = state(h);
+        app.ui.ledger_width = Some(ledger);
+        let button = text_bounds(&app, size, "Underlay: None").unwrap();
+        app.ui.controls_popover = Some(crate::ui::ControlsPopover::Underlay);
+        let heading = text_bounds(&app, size, "Underlay page").unwrap();
+        assert!(
+            (heading.x - button.x).abs() < 35.
+                && heading.y > button.y + button.height
+                && heading.y - button.y < 85.,
+            "{width}: {button:?} {heading:?}"
+        );
+    }
+}
+
+#[test]
+fn underlay_theme_previews() {
+    for (interface, canvas, name) in [
+        (
+            InterfaceTheme::Dark,
+            crate::canvas_theme::CanvasTheme::Dark,
+            "underlay-charcoal",
+        ),
+        (
+            InterfaceTheme::Blue,
+            crate::canvas_theme::CanvasTheme::Blue,
+            "underlay-navy",
+        ),
+    ] {
+        let mut h = harness_next_at(iced::Size::new(1536., 914.));
+        h.send(Message::PopupMenu(PopupMsg::Interface(interface)));
+        h.send(Message::PopupMenu(PopupMsg::Canvas(canvas)));
+        for _ in 0..4 {
+            h.send(Message::Status(StatusMsg::PageAdd));
+        }
+        h.script(&["click \"Underlay: None\""]);
+        assert!(h.shows("Underlay page"));
+        assert!(h.screenshot_in("e2e-next", name).exists());
+    }
+}
+
+#[test]
+fn gallery_tiles() {
+    use crate::ui::start::Msg as Start;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut files = vec![crate::demo_recent_entry(&root.join("fallingwater.sketchie")).unwrap()];
+    for (i, name) in [
+        "Cedar Lane",
+        "Maple Ridge",
+        "Lakeview Cabin",
+        "Harbor Drive",
+        "Pine Street",
+        "Orchard Way",
+        "Hillcrest",
+        "Fox Island",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let w = 28 + i * 4;
+        let h = 24 + (i % 3) * 6;
+        let ring = |x: usize, y: usize, a: usize, b: usize, kind: &str| serde_json::json!({"type":kind,"points":[{"x":x,"y":y},{"x":x+a,"y":y},{"x":x+a,"y":y+b},{"x":x,"y":y+b}]});
+        let mut shapes = vec![
+            ring(0, 12, w, h, "GLA1"),
+            ring(w / 3, 12 + h, 16, 8, "DECK"),
+        ];
+        if i % 3 != 2 {
+            shapes.push(ring(
+                if i % 2 == 0 { w } else { 0 },
+                0,
+                20,
+                if i % 2 == 0 { 22 } else { 12 },
+                "GAR",
+            ));
+        }
+        let page = serde_json::json!({"polygons":shapes,"lines":[{"start":{"x":0,"y":12+h},"end":{"x":w,"y":12+h}},{"start":{"x":w/2,"y":12},"end":{"x":w/2,"y":12+h}},{"start":{"x":0,"y":12+h/2},"end":{"x":w/2,"y":12+h/2}}],"labels":[{"x":w/4,"y":12+h/4,"text":"Bath"},{"x":w/4,"y":12+h*3/4,"text":"Bed"},{"x":w*3/4,"y":12+h/2,"text":"Living"}]});
+        files.push(
+            crate::recent::RecentFile::new(name, &serde_json::json!({"pages":[page]}).to_string())
+                .unwrap(),
+        );
+    }
+    for (width, height) in [(1536., 960.), (800., 1280.), (372., 800.)] {
+        let mut h = harness_next_at(iced::Size::new(width, height));
+        h.send(Message::Ui(UiMsg::Start(Start::SampleFiles(files.clone()))));
+        h.send(Message::Ui(UiMsg::Start(Start::Open)));
+        assert!(h.shows("Cedar Lane") || width < 640.);
+        assert!(h
+            .screenshot_in("e2e-next", &format!("gallery-{width}"))
+            .exists());
+        if width > 1200. {
+            let mut h = harness_next_at(iced::Size::new(width, height));
+            h.send(Message::Ui(UiMsg::Start(Start::SampleFiles(files.clone()))));
+            h.send(Message::Ui(UiMsg::Start(Start::Open)));
+            h.send(Message::Ui(UiMsg::Start(Start::Search("Maple".into()))));
+            h.script(&["click (355.0, 482.0)"]);
+            assert!(h.shows("Remove from recent"));
+            h.script(&["click \"Remove from recent\""]);
+            assert!(h.shows("No matching sketches"));
+            let app = state(h);
+            assert_eq!(app.recent.len(), 8);
+            assert_eq!(app.recent[2].name, "Lakeview Cabin");
+            let mut h = harness_next_at(iced::Size::new(width, height));
+            h.send(Message::Ui(UiMsg::Start(Start::SampleFiles(files.clone()))));
+            h.send(Message::Ui(UiMsg::Start(Start::Open)));
+            h.send(Message::Ui(UiMsg::Start(Start::Search("Lakeview".into()))));
+            h.script(&["click \"Lakeview Cabin\""]);
+            let opened = state(h);
+            assert!(!opened.ui.start.open);
+            assert_eq!(opened.recent[0].name, "Lakeview Cabin");
+        }
+    }
+}
+
+#[test]
+fn recent_gallery_scrolls_to_oldest_sketch() {
+    use crate::ui::start::Msg as Start;
+    let mut files = Vec::new();
+    for i in 1..=25 {
+        crate::recent::record(
+            &mut files,
+            crate::recent::RecentFile::new(&format!("Sketch {i:02}"), r#"{"pages":[{}]}"#).unwrap(),
+        );
+    }
+    let mut h = harness_next_at(iced::Size::new(1536., 960.));
+    h.send(Message::Ui(UiMsg::Start(Start::SampleFiles(files))));
+    h.send(Message::Ui(UiMsg::Start(Start::Open)));
+    assert!(h.shows("25"));
+    assert!(h.shows("Sketch 25"));
+    // Click the bottom of the gallery scrollbar, then open the last tile.
+    h.script(&["click (1512.0, 893.0)"]);
+    assert!(h.shows("Sketch 01"));
+    h.send(Message::Ui(UiMsg::Start(Start::Search("Sketch 24".into()))));
+    assert!(h.shows("1 of 25"));
+    assert!(h.shows("Sketch 24"));
+    h.send(Message::Ui(UiMsg::Start(Start::Search(String::new()))));
+    assert!(h.shows("Sketch 25"));
+    h.script(&["click (1512.0, 893.0)", "click \"Sketch 01\""]);
+    let app = state(h);
+    assert_eq!(app.recent[0].name, "Sketch 01");
+    assert_eq!(app.recent.len(), 25);
 }

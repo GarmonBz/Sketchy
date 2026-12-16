@@ -208,3 +208,52 @@ pub(crate) fn scroll_areas(app: &App, size: iced::Size) -> Vec<ScrollArea> {
     let out = found.lock().expect("collector").clone();
     out
 }
+
+/// Layout bounds of the first text widget containing `needle`.
+pub(crate) fn text_bounds(app: &App, size: iced::Size, needle: &str) -> Option<iced::Rectangle> {
+    use iced_test::selector::{Candidate, Selector};
+    use std::sync::{Arc, Mutex};
+
+    struct Collect(Arc<Mutex<Vec<iced::Rectangle>>>, String);
+    impl Selector for Collect {
+        type Output = ();
+        fn select(&mut self, candidate: Candidate<'_>) -> Option<()> {
+            if let Candidate::Text {
+                bounds, content, ..
+            } = candidate
+            {
+                if content.contains(&self.1) {
+                    self.0.lock().expect("collector").push(bounds);
+                }
+            }
+            None
+        }
+        fn description(&self) -> String {
+            format!("text containing {:?}", self.1)
+        }
+    }
+
+    crate::ui::fonts::preload_sync();
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <iced::Renderer as iced_test::core::renderer::Headless>::new(
+            crate::theme::SEGOE,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ),
+    )
+    .expect("tiny-skia headless renderer");
+    let mut ui = iced_test::runtime::UserInterface::build(
+        app.view(),
+        size,
+        iced_test::runtime::user_interface::Cache::default(),
+        &mut renderer,
+    );
+    let mut operation = Collect(found.clone(), needle.to_owned()).find();
+    ui.operate(
+        &renderer,
+        &mut iced_test::core::widget::operation::black_box(&mut operation),
+    );
+    let out = found.lock().expect("collector").clone();
+    out.into_iter().next()
+}

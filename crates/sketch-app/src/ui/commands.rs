@@ -7,7 +7,7 @@ use crate::context_menu;
 use crate::disto::DistoMsg;
 use crate::drawing::WallShape;
 use crate::format::Units;
-use crate::guide::{self, GuideMsg};
+use crate::guide::GuideMsg;
 use crate::input::KeyCmd;
 use crate::options_dialog::OptMsg;
 use crate::page_layout::LayoutMsg;
@@ -1615,7 +1615,7 @@ static COMMANDS: &[Command] = &[
         shortcut: "",
         enabled: always,
         checked: None,
-        run: |_| Message::Guide(GuideMsg::Open(guide::INTEGRATION_TOPIC)),
+        run: |_| Message::Guide(GuideMsg::OpenReview),
     },
     #[cfg(windows)]
     Command {

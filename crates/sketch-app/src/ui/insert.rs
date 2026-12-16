@@ -39,6 +39,7 @@ const DRAWER_WIDE_W: f32 = 540.0;
 const DRAWER_MAX_H: f32 = 560.0;
 const CATEGORY_LIST_W: f32 = 164.0;
 const FAVORITES_KEY: &str = "favorites";
+const RECENT_KEY: &str = "recent";
 pub(crate) const PINNED_HINT: &str = "Pinned: stays open until you close it";
 
 /// The floating card's width on Wide and Medium screens.
@@ -51,11 +52,48 @@ fn card_width(window_w: f32) -> f32 {
     (window_w - 32.0).clamp(280.0, max)
 }
 
+/// Pinned Wide Insert panel occupying the Inspector slot (408 px).
+pub fn panel<'a>(app: &'a App, d: Density) -> Option<Element<'a, Message>> {
+    if !crate::ui::layout::pinned_insert_active(app) {
+        return None;
+    }
+    let tab = app.ui.drawer?;
+    let inner_w = crate::ui::layout::PINNED_INSERT_W - SPACE_3 * 2.0;
+    let body: Element<'a, Message> = match tab {
+        DrawerTab::Symbols => symbols_body(app, d, SizeClass::Wide, true),
+        DrawerTab::Labels => labels_body(app, d, inner_w),
+    };
+    let content = column![header(app, tab, d), kit::divider(), body]
+        .spacing(SPACE_2)
+        .width(Length::Fill)
+        .height(Length::Fill);
+    Some(
+        container(content)
+            .width(Length::Fixed(crate::ui::layout::PINNED_INSERT_W))
+            .height(Length::Fill)
+            .padding(SPACE_3)
+            .style(|_| container::Style {
+                background: Some(Background::Color(tokens::panel())),
+                border: Border {
+                    color: tokens::rule(),
+                    width: 1.0,
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into(),
+    )
+}
+
 /// Overlay layer for the Insert drawer (Symbols or Room labels).
 pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
     let tab = app.ui.drawer?;
     let sc = SizeClass::of(app.window_size.width);
     let d = app.ui.density;
+    // On Wide the pinned browser lives in the layout's right-panel slot.
+    if sc == SizeClass::Wide && crate::ui::layout::pinned_insert_active(app) {
+        return None;
+    }
 
     let inner_w = match sc {
         SizeClass::Compact => (app.window_size.width - SPACE_3 * 2.0).max(260.0),
@@ -63,7 +101,7 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
     };
 
     let body: Element<'a, Message> = match tab {
-        DrawerTab::Symbols => symbols_body(app, d, sc),
+        DrawerTab::Symbols => symbols_body(app, d, sc, false),
         DrawerTab::Labels => labels_body(app, d, inner_w),
     };
 
@@ -237,7 +275,7 @@ fn pin_button<'a>(label: &'a str, pinned: bool, d: Density) -> Element<'a, Messa
 // Symbols mode
 // ---------------------------------------------------------------------------
 
-fn symbols_body<'a>(app: &'a App, d: Density, sc: SizeClass) -> Element<'a, Message> {
+fn symbols_body<'a>(app: &'a App, d: Density, sc: SizeClass, pinned: bool) -> Element<'a, Message> {
     let ix = app.symbols_lib();
     let search = search_row(
         "Find in all symbols…",
@@ -254,9 +292,18 @@ fn symbols_body<'a>(app: &'a App, d: Density, sc: SizeClass) -> Element<'a, Mess
     };
     let total_count: usize = ix.categories.iter().map(|c| c.items.len()).sum();
 
-    let mut cats = Vec::with_capacity(ix.categories.len() + 2);
+    let recent_count = app
+        .dock
+        .recent_symbols
+        .iter()
+        .filter(|id| ix.by_id(id).is_some())
+        .count();
+    let mut cats = Vec::with_capacity(ix.categories.len() + 3);
     cats.push(CategoryEntry::new(FAVORITES_KEY, "Favorites", fav_count));
     cats.push(CategoryEntry::new(ALL_KEY, "All symbols", total_count));
+    if recent_count > 0 || app.dock.symbol_category == RECENT_KEY {
+        cats.push(CategoryEntry::new(RECENT_KEY, "Recent", recent_count));
+    }
     for cat in &ix.categories {
         cats.push(CategoryEntry::new(&cat.key, &cat.name, cat.items.len()));
     }
@@ -299,8 +346,9 @@ fn symbols_body<'a>(app: &'a App, d: Density, sc: SizeClass) -> Element<'a, Mess
         .padding([SPACE_3, 0.0])
         .into()
     } else {
+        let cols = if pinned { 2 } else { SYMBOL_COLS };
         let mut grid = Column::new().spacing(SPACE_2).width(Length::Fill);
-        for chunk in items.chunks(SYMBOL_COLS) {
+        for chunk in items.chunks(cols) {
             let mut r = Row::new().spacing(SPACE_2).width(Length::Fill);
             for item in chunk {
                 let selected = app.placing_symbol.as_deref() == Some(item.id.as_str())
@@ -308,7 +356,7 @@ fn symbols_body<'a>(app: &'a App, d: Density, sc: SizeClass) -> Element<'a, Mess
                 let is_fav = fav_ids.contains(&item.id);
                 r = r.push(symbol_tile(ix, item, selected, is_fav, d));
             }
-            for _ in chunk.len()..SYMBOL_COLS {
+            for _ in chunk.len()..cols {
                 r = r.push(Space::new().width(Length::FillPortion(1)));
             }
             grid = grid.push(r);
@@ -356,7 +404,12 @@ fn symbols_body<'a>(app: &'a App, d: Density, sc: SizeClass) -> Element<'a, Mess
 
     let browse: Element<'a, Message> = if matches!(sc, SizeClass::Wide) {
         row![
-            category_list(&cats, active, d),
+            category_list(
+                &cats,
+                active,
+                d,
+                if pinned { 135.0 } else { CATEGORY_LIST_W }
+            ),
             container(Space::new())
                 .width(Length::Fixed(1.0))
                 .height(Length::Fill)
@@ -415,12 +468,21 @@ fn choose_category(key: &str, name: &str) -> Message {
 }
 
 /// The categories down the side of the Wide drawer, each one click away.
-fn category_list<'a>(cats: &[CategoryEntry], active: &str, d: Density) -> Element<'a, Message> {
+fn category_list<'a>(
+    cats: &[CategoryEntry],
+    active: &str,
+    d: Density,
+    width: f32,
+) -> Element<'a, Message> {
     let mut list = Column::new().spacing(1.0).width(Length::Fill);
     for (i, entry) in cats.iter().enumerate() {
-        // Favorites and All come first, apart from the library's categories.
-        if i == 2 {
-            list = list.push(container(kit::divider()).padding([2, 0]));
+        // Favorites, All and optional Recent come first, apart from the
+        // library's categories.
+        if entry.key != FAVORITES_KEY && entry.key != ALL_KEY && entry.key != RECENT_KEY && i > 0 {
+            let prev = &cats[i - 1];
+            if prev.key == FAVORITES_KEY || prev.key == ALL_KEY || prev.key == RECENT_KEY {
+                list = list.push(container(kit::divider()).padding([2, 0]));
+            }
         }
         list = list.push(category_line(entry, active == entry.key, d));
     }
@@ -435,7 +497,7 @@ fn category_list<'a>(cats: &[CategoryEntry], active: &str, d: Density) -> Elemen
     .direction(Direction::Vertical(
         Scrollbar::new().width(5).scroller_width(5),
     ))
-    .width(Length::Fixed(CATEGORY_LIST_W))
+    .width(Length::Fixed(width))
     .height(Length::Fill)
     .into()
 }
@@ -518,9 +580,10 @@ fn category_line<'a>(entry: &CategoryEntry, selected: bool, d: Density) -> Eleme
 fn category_picker<'a>(cats: &[CategoryEntry], active: &str, d: Density) -> Element<'a, Message> {
     let fav_count = cats.first().map_or(0, |c| c.count);
     let total_count = cats.get(1).map_or(0, |c| c.count);
+    let recent = cats.iter().find(|c| c.key == RECENT_KEY);
     let options: Vec<CategoryOption> = cats
         .iter()
-        .skip(2)
+        .filter(|c| !matches!(c.key.as_str(), FAVORITES_KEY | ALL_KEY | RECENT_KEY))
         .map(|c| CategoryOption {
             key: c.key.clone(),
             name: format!("{} ({})", c.name, c.count),
@@ -564,7 +627,7 @@ fn category_picker<'a>(cats: &[CategoryEntry], active: &str, d: Density) -> Elem
             radius: RADIUS_CONTROL.into(),
         },
     });
-    row![
+    let mut row = row![
         kit::chip(
             format!("Favorites ({fav_count})"),
             active == FAVORITES_KEY,
@@ -577,12 +640,20 @@ fn category_picker<'a>(cats: &[CategoryEntry], active: &str, d: Density) -> Elem
             Some(choose_category(ALL_KEY, "All symbols")),
             d,
         ),
-        drop_down,
-    ]
-    .spacing(SPACE_1)
-    .align_y(Alignment::Center)
-    .width(Length::Fill)
-    .into()
+    ];
+    if let Some(recent) = recent {
+        row = row.push(kit::chip(
+            format!("Recent ({})", recent.count),
+            active == RECENT_KEY,
+            Some(choose_category(RECENT_KEY, "Recent")),
+            d,
+        ));
+    }
+    row.push(drop_down)
+        .spacing(SPACE_1)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
 }
 
 fn symbol_tile<'a>(

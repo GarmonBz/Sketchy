@@ -13,6 +13,8 @@ pub mod layout;
 pub mod ledger;
 pub mod menu;
 pub mod pad;
+#[cfg(windows)]
+pub mod report_review;
 pub mod start;
 pub mod symbol_library;
 pub mod tape;
@@ -38,7 +40,6 @@ use crate::{App, Message};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlsPopover {
     Zoom,
-    Fit,
     Snap,
     North,
     Underlay,
@@ -83,6 +84,9 @@ pub enum Msg {
     ToggleExportMenu,
     TogglePreferExportPrimary,
     ToggleTrayFlyout(Option<TrayTool>),
+    /// Narrow-Window labeled More overflow menu (700..823 px).
+    ToggleOverflowMenu,
+    OverflowTool(TrayTool),
     TrayScrolled(f32),
     TrayWallShape(WallType, WallShape),
     OpenDrawer(Option<DrawerTab>),
@@ -157,6 +161,7 @@ pub struct UiState {
     pub export_menu: bool,
     pub prefer_export_primary: bool,
     pub tray_flyout: Option<TrayTool>,
+    pub overflow_menu: bool,
     pub tray_scroll_x: f32,
     pub drawer: Option<DrawerTab>,
     pub drawer_pinned: bool,
@@ -204,6 +209,7 @@ impl Default for UiState {
             export_menu: false,
             prefer_export_primary: false,
             tray_flyout: None,
+            overflow_menu: false,
             tray_scroll_x: 0.0,
             drawer: None,
             drawer_pinned: false,
@@ -239,6 +245,7 @@ impl UiState {
             || self.page_menu.is_some()
             || self.export_menu
             || self.tray_flyout.is_some()
+            || self.overflow_menu
             || (self.drawer.is_some() && !self.drawer_pinned)
             || self.controls_popover.is_some()
             || self.pad_popover.is_some()
@@ -258,6 +265,7 @@ impl UiState {
         self.page_menu = None;
         self.export_menu = false;
         self.tray_flyout = None;
+        self.overflow_menu = false;
         self.close_unpinned_drawer();
         self.controls_popover = None;
         self.pad_popover = None;
@@ -320,9 +328,6 @@ fn drawing_overlays<'a>(app: &'a App) -> Vec<Element<'a, Message>> {
     if let Some(strip) = tape::layer(app) {
         out.push(strip);
     }
-    if let Some(pop) = controls::popover_layer(app) {
-        out.push(pop);
-    }
     out
 }
 
@@ -340,7 +345,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let chrome: Element<'_, Message> = match size_class {
         SizeClass::Wide => {
-            let insp = if has_inspector {
+            let right_panel = if layout::pinned_insert_active(app) {
+                insert::panel(app, d)
+            } else if has_inspector {
                 Some(inspector::panel(app, d, false))
             } else {
                 None
@@ -359,8 +366,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 topbar::top_bar(app, size_class, d, has_inspector),
                 ledger_el,
                 resize_el,
+                controls::view_row(app, d),
                 layout::drawing_stack(app.canvas_element(), drawing_overlays(app)),
-                insp,
+                controls::status_strip(app, d),
+                right_panel,
+                tray::dock_bar(app, d),
             )
         }
         SizeClass::Medium => {
@@ -405,7 +415,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     };
 
     let root: Element<'_, Message> = Stack::with_children(
-        std::iter::once(kit::isolate_operate(chrome))
+        std::iter::once(controls::with_popover(app, chrome))
             .chain(menu::layer(app).map(kit::isolate_operate))
             .chain(topbar::layer(app).map(kit::isolate_operate))
             .chain(ledger::layer(app).map(kit::isolate_operate))

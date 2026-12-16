@@ -312,8 +312,16 @@ fn draw_rulers(
     }
 
     // Corner unit badge.
-    frame.fill_rectangle(Point::ORIGIN, Size::new(RULER_THICKNESS, RULER_THICKNESS), strip_bg);
-    frame.fill_rectangle(Point::ORIGIN, Size::new(RULER_THICKNESS, RULER_THICKNESS), tint);
+    frame.fill_rectangle(
+        Point::ORIGIN,
+        Size::new(RULER_THICKNESS, RULER_THICKNESS),
+        strip_bg,
+    );
+    frame.fill_rectangle(
+        Point::ORIGIN,
+        Size::new(RULER_THICKNESS, RULER_THICKNESS),
+        tint,
+    );
     frame.fill_text(iced::widget::canvas::Text {
         content: if metric { "m" } else { "ft" }.to_owned(),
         position: Point::new(RULER_THICKNESS / 2.0, RULER_THICKNESS / 2.0),
@@ -343,6 +351,13 @@ impl canvas::Program<crate::Message> for SketchCanvas<'_> {
     ) -> Option<canvas::Action<crate::Message>> {
         use crate::Message;
         let rel = |p: Point| (p.x - bounds.x, p.y - bounds.y);
+        let on_ruler = |p: Point| {
+            if !self.rulers {
+                return false;
+            }
+            let (x, y) = rel(p);
+            x < RULER_THICKNESS || y < RULER_THICKNESS
+        };
         if let Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m)) = event {
             state.mods = *m;
             return None;
@@ -370,8 +385,11 @@ impl canvas::Program<crate::Message> for SketchCanvas<'_> {
             const TOUCH_DRAG_SLOP: f32 = 4.0;
             return match *touch {
                 T::FingerPressed { id, position } => {
-                    if bounds.contains(position) && !state.fingers.iter().any(|(f, _)| *f == id) {
+                    if bounds.contains(position) && !on_ruler(position) {
                         state.fingers.push((id, position));
+                    } else if on_ruler(position) {
+                        // A tap on a ruler never reaches geometry underneath.
+                        return Some(canvas::Action::capture());
                     }
                     if state.fingers.len() >= 2 {
                         // A second finger makes it a pinch gesture, not a tap/pan/hold.
@@ -608,6 +626,10 @@ impl canvas::Program<crate::Message> for SketchCanvas<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(button)) => {
                 let p = cursor.position_over(bounds)?;
+                if on_ruler(p) {
+                    // Clicking a ruler consumes the press without drawing.
+                    return Some(canvas::Action::capture());
+                }
                 let pans = (*button == mouse::Button::Left
                     && (self.space_pan || self.mode == Mode::Pan))
                     || *button == mouse::Button::Middle;
@@ -1678,7 +1700,9 @@ mod tests {
     }
 
     #[test]
-    fn ruler_step_and_labels_adapt_to_zoom() {
+    fn rulers_use_the_yellow_measure_color_and_22px_strips() {
+        assert_eq!(RULER_COLOR, crate::theme::hex(0xF6AD55));
+        assert_eq!(RULER_THICKNESS, 22.0);
         assert_eq!(ruler_step(10.0), (10.0, 5));
         assert_eq!(ruler_step(40.0), (2.0, 4));
         assert_eq!(ruler_step(200.0), (0.5, 5));

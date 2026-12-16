@@ -8,6 +8,12 @@
 
 #[cfg(windows)]
 mod appraise_it;
+#[cfg(windows)]
+type ReportPreviewSource = (
+    Vec<(usize, String)>,
+    Result<appraise_it::UnitAreaTotals, String>,
+    Vec<(String, f64)>,
+);
 mod area_dialog;
 mod area_props;
 mod area_repair;
@@ -43,6 +49,7 @@ mod freeform_tests;
 mod guide;
 mod handles;
 mod icons;
+mod identity;
 mod input;
 mod layer_io;
 mod layers;
@@ -579,9 +586,9 @@ fn demo_recent_entry(path: &std::path::Path) -> Option<recent::RecentFile> {
 /// Help > About: the version this exe was built as.
 fn about_text() -> String {
     format!(
-        "Sketch Rust {}
-Windows x64 preview",
-        env!("CARGO_PKG_VERSION")
+        "{}\nBuild {}\nWindows x64 preview",
+        identity::display_name(),
+        identity::VERSION
     )
 }
 
@@ -639,14 +646,15 @@ fn toast_error(message: &str) -> String {
     format!("{cut}...")
 }
 
-/// "Opened. Not shown in Sketch Rust: 12 openings, 1 structure."
+/// "Opened. Not shown in Sketchy: 12 openings, 1 structure."
 fn unshown_notice(summary: &[(String, usize)]) -> Option<String> {
     if summary.is_empty() {
         return None;
     }
     let parts: Vec<String> = summary.iter().map(|(l, n)| format!("{n} {l}")).collect();
     Some(format!(
-        "Opened. Not shown in Sketch Rust: {}.",
+        "Opened. Not shown in {}: {}.",
+        identity::NAME,
         parts.join(", ")
     ))
 }
@@ -926,8 +934,8 @@ fn sketchy_commit_info() -> sketch_core::sketchy::store::CommitInfo {
         author: commit_author(),
         status: sketch_core::sketchy::store::RevisionStatus::Draft,
         generator: Some(serde_json::json!({
-            "name": "Sketch Rust",
-            "version": env!("CARGO_PKG_VERSION"),
+            "name": identity::NAME,
+            "version": identity::VERSION,
         })),
     }
 }
@@ -1663,6 +1671,11 @@ impl App {
     fn sync_canvas(&mut self) {
         let rect = self.canvas_rect();
         self.view.canvas = (f64::from(rect.width), f64::from(rect.height));
+        self.view.fit_inset = if self.view.rulers {
+            f64::from(sketch_canvas::RULER_THICKNESS)
+        } else {
+            0.0
+        };
     }
 
     /// World bounds of the picked walls, areas, symbols and labels.
@@ -1712,6 +1725,33 @@ impl App {
             take(text.x, text.y);
         }
         (min.x.is_finite() && max.x.is_finite()).then_some((min, max))
+    }
+
+    /// Preserve Fit when pinning or dismissing Insert. A manual pan or zoom
+    /// is intentional and must not be reset when opening a tool.
+    fn follow_fitted_insert_view(&mut self, before: iced::Rectangle) -> bool {
+        let after = self.canvas_rect();
+        if (before.width - after.width).abs() < 0.5
+            || self.drawing.pen_down
+            || self.is_interactive_gesture_active()
+        {
+            return false;
+        }
+        let Some(bounds) = self.sketch_view_bounds() else {
+            return false;
+        };
+        let mut previous = self.view.clone();
+        previous.canvas = (f64::from(before.width), f64::from(before.height));
+        previous.center_and_fit(Some(bounds));
+        if (previous.zoom - self.view.zoom).abs() > 1e-6
+            || (previous.pan.0 - self.view.pan.0).abs() > 0.5
+            || (previous.pan.1 - self.view.pan.1).abs() > 0.5
+        {
+            return false;
+        }
+        self.sync_canvas();
+        self.view.center_and_fit(Some(bounds));
+        true
     }
 
     /// The docked Inspector takes its width from the right of the canvas, so
@@ -2362,9 +2402,13 @@ impl App {
         self.invalidate_canvas();
         let resizing_window = matches!(&message, Message::WindowResized(_));
         let canvas_before = self.canvas_rect();
+        let pinned_before = ui::layout::pinned_insert_active(self);
         let task = self.update_inner(message);
         if !resizing_window {
-            self.keep_selection_clear_of_panel(canvas_before);
+            let pin_changed = pinned_before != ui::layout::pinned_insert_active(self);
+            if !pin_changed || !self.follow_fitted_insert_view(canvas_before) {
+                self.keep_selection_clear_of_panel(canvas_before);
+            }
         }
         // Settle new/deleted areas before the next hover takes the fast path.
         self.ensure_area_layers();
@@ -2757,6 +2801,22 @@ impl App {
                     self.shapes.open = Some((kind, iced::Vector::ZERO));
                     self.shapes_msg(shapes::ShapesMsg::Choose(shape))
                 }
+                ui::Msg::ToggleOverflowMenu => {
+                    self.ui.menu_open = false;
+                    self.ui.menu_sub = None;
+                    self.ui.page_menu = None;
+                    self.ui.export_menu = false;
+                    self.ui.ledger_menu = false;
+                    self.ui.tray_flyout = None;
+                    self.ui.controls_popover = None;
+                    self.view.filter_open = false;
+                    self.ui.overflow_menu = !self.ui.overflow_menu;
+                    Task::none()
+                }
+                ui::Msg::OverflowTool(tool) => {
+                    self.ui.overflow_menu = false;
+                    self.update(tool.primary_message())
+                }
                 ui::Msg::OpenDrawer(target) => {
                     self.ui.menu_open = false;
                     self.ui.menu_sub = None;
@@ -2767,10 +2827,12 @@ impl App {
                     self.ui.controls_popover = None;
                     self.view.filter_open = false;
                     self.ui.drawer = target;
+                    self.sync_canvas();
                     Task::none()
                 }
                 ui::Msg::ToggleDrawerPin => {
                     self.ui.drawer_pinned = !self.ui.drawer_pinned;
+                    self.sync_canvas();
                     Task::none()
                 }
                 ui::Msg::ToggleControlsPopover(kind) => {
@@ -5034,8 +5096,32 @@ impl App {
             Message::About => self.open_dialog(dialog::Dialog::alert(&about_text())),
             #[cfg(windows)]
             Message::Guide(guide::GuideMsg::PreviewSketch) => {
-                let (pages, totals) = self.appraise_it_sketch();
-                self.guide.preview_sketch(pages, totals)
+                if self.guide.report_busy {
+                    return Task::none();
+                }
+                let (pages, totals, floors) = self.appraise_it_sketch();
+                let id = Self::review_fingerprint(&pages, &totals);
+                let task = self.guide.preview_sketch(pages, totals);
+                if self.guide.report_busy {
+                    self.guide.floors = floors;
+                    self.guide.reviewed_source = Some(id);
+                }
+                task
+            }
+            #[cfg(windows)]
+            Message::Guide(guide::GuideMsg::SendSketch) => {
+                if !self.guide.report_busy && !self.guide.sketch_preview.is_empty() {
+                    let (pages, totals, _) = self.appraise_it_sketch();
+                    if self.guide.reviewed_source != Some(Self::review_fingerprint(&pages, &totals))
+                    {
+                        self.guide.invalidate_preview();
+                        self.guide.review_open = true;
+                        self.guide.report_status =
+                            Some("The sketch changed. Preview it again before sending.".into());
+                        return Task::none();
+                    }
+                }
+                self.guide.update(guide::GuideMsg::SendSketch)
             }
             Message::Guide(m) => self.guide.update(m),
             Message::GeoLoadMap => {
@@ -6543,12 +6629,20 @@ impl App {
     }
 
     #[cfg(windows)]
-    fn appraise_it_sketch(
-        &self,
-    ) -> (
-        Vec<(usize, String)>,
-        Result<appraise_it::UnitAreaTotals, String>,
-    ) {
+    fn review_fingerprint(
+        pages: &[(usize, String)],
+        totals: &Result<appraise_it::UnitAreaTotals, String>,
+    ) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        pages.hash(&mut hash);
+        totals.hash(&mut hash);
+        hash.finish()
+    }
+
+    #[cfg(windows)]
+    fn appraise_it_sketch(&self) -> ReportPreviewSource {
+        let mut floors = Vec::new();
         let mut totals = Vec::new();
         let images = exporter::build_export_pages(&self.drawing, &self.pages, &self.area_codes)
             .iter()
@@ -6563,6 +6657,7 @@ impl App {
                 let drawing = self.drawing_for_report_page(index);
                 let calculated =
                     drawing.recalculate_areas(&drawing.polygons, &drawing.lines, &self.area_codes);
+                floors.push((self.pages.page_name(index), calculated.totals.total_gla));
                 totals.push(calculated.totals.totals_by_code);
                 let svg = report_sketch::svg(
                     &drawing,
@@ -6575,7 +6670,11 @@ impl App {
                 (index + 1, svg)
             })
             .collect();
-        (images, appraise_it::AreaTransfer::calculated_totals(totals))
+        (
+            images,
+            appraise_it::AreaTransfer::calculated_totals(totals),
+            floors,
+        )
     }
 
     /// `exportPdf` - the one-page report bytes; the paper choice is Page
@@ -7210,6 +7309,9 @@ impl App {
                 if self.guide.open {
                     self.guide.open = false;
                     return Task::none();
+                }
+                if self.guide.review_open {
+                    return self.update(Message::Guide(guide::GuideMsg::Close));
                 }
                 if self.dock.layer_rename.is_some() {
                     self.dock.layer_rename = None;
@@ -11518,6 +11620,7 @@ impl App {
                 || self.autosave_prompt
                 || self.shortcuts.open
                 || self.guide.open
+                || self.guide.review_open
                 || self.breakdown.open
                 || self.print_preview.open
                 || self.line_length_edit.is_some()
@@ -11749,7 +11852,7 @@ impl App {
     }
 
     fn window_title(&self) -> String {
-        format!("Sketch Rust - {}", self.file_name)
+        format!("{} - {}", identity::NAME, self.file_name)
     }
 
     /// The drawing canvas (`CanvasEngine`): background + grid + scene.
@@ -11940,6 +12043,8 @@ impl App {
                 Some(Message::Ui(ui::Msg::CloseOverlays))
             } else if self.print_preview.open {
                 Some(Message::PrintPreview(print::PreviewMsg::Close))
+            } else if self.guide.review_open {
+                Some(Message::Guide(guide::GuideMsg::Close))
             } else if self.ui.start.open {
                 Some(Message::Ui(ui::Msg::Start(ui::start::Msg::Close)))
             } else {
@@ -12006,7 +12111,7 @@ impl App {
         if self.shortcuts.open {
             tap = tap.on_escape(Message::Shortcuts(shortcuts::ShortcutsMsg::Close));
         }
-        if self.guide.open {
+        if self.guide.open || self.guide.review_open {
             tap = tap.on_escape(Message::Guide(guide::GuideMsg::Close));
         } else if self.ui.has_open_overlays() || self.history.open.is_some() || self.pages_nav_open
         {
@@ -12254,8 +12359,8 @@ fn main() -> iced::Result {
                 .map_err(|error| error.to_string())?;
             sketch_core::skx::read(&bytes).map_err(|error| error.to_string())?;
             println!(
-                "Sketch Rust {}: OK; {} external symbols; native view; SKX round trip.",
-                env!("CARGO_PKG_VERSION"),
+                "{}: OK; {} external symbols; native view; SKX round trip.",
+                identity::display_name(),
                 library.library.symbols.len()
             );
             Ok(())
@@ -13050,7 +13155,7 @@ mod tests {
         let _ = app.open_sketch_path(sketchy_example("commercial-building"));
         let text = app.toasts.text().expect("unshown-content toast");
         assert!(
-            text.starts_with("Opened. Not shown in Sketch Rust: "),
+            text.starts_with("Opened. Not shown in Sketchy: "),
             "{text}"
         );
     }
@@ -13139,7 +13244,7 @@ mod tests {
         let store = sketch_core::sketchy::store::Store::open(&path).unwrap();
         let head = store.head().unwrap();
         let generator = head.revision.as_ref().and_then(|r| r.generator.clone());
-        assert_eq!(generator.unwrap()["name"], "Sketch Rust");
+        assert_eq!(generator.unwrap()["name"], "Sketchy");
         assert!(head.generator.is_none(), "no root generator");
     }
 
@@ -13987,7 +14092,7 @@ mod tests {
         let _ = again.open_sketch_path(path);
         let text = again.toasts.text().expect("unshown toast");
         assert!(
-            text.starts_with("Opened. Not shown in Sketch Rust: "),
+            text.starts_with("Opened. Not shown in Sketchy: "),
             "{text}"
         );
     }

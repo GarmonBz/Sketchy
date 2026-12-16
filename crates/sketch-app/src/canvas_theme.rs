@@ -52,25 +52,25 @@ impl CanvasTheme {
     pub fn bg(self) -> Color {
         match self {
             CanvasTheme::Light => rgb(0xFFFFFF),
-            CanvasTheme::Dark => rgb(0x0F141A),
-            CanvasTheme::Blue => rgb(0x0b1728),
+            CanvasTheme::Dark => rgb(0x111419),
+            CanvasTheme::Blue => rgb(0x0c1421),
         }
     }
 
     pub fn grid10(self) -> Color {
         match self {
             CanvasTheme::Light => rgba(30, 41, 59, 0.09),
-            // Grid rules #282F3B (dark palette), the minor lines at half strength.
-            CanvasTheme::Dark => rgba(40, 47, 59, 0.5),
-            CanvasTheme::Blue => rgba(147, 197, 253, 0.08),
+            // Minor grid lines use half the major line opacity.
+            CanvasTheme::Dark => rgba(44, 48, 55, 0.5),
+            CanvasTheme::Blue => rgba(40, 47, 59, 0.5),
         }
     }
 
     pub fn grid50(self) -> Color {
         match self {
             CanvasTheme::Light => rgba(30, 41, 59, 0.20),
-            CanvasTheme::Dark => rgba(40, 47, 59, 1.0),
-            CanvasTheme::Blue => rgba(147, 197, 253, 0.18),
+            CanvasTheme::Dark => rgba(44, 48, 55, 1.0),
+            CanvasTheme::Blue => rgba(40, 47, 59, 1.0),
         }
     }
 
@@ -78,8 +78,8 @@ impl CanvasTheme {
         match self {
             CanvasTheme::Light => rgb(0x475569),
             // Dimension measurements in the dark palette's primary text.
-            CanvasTheme::Dark => rgb(0xF0F4F8),
-            CanvasTheme::Blue => rgb(0x93C5FD),
+            CanvasTheme::Dark => rgb(0xF1F3F6),
+            CanvasTheme::Blue => rgb(0xEEF4FC),
         }
     }
 
@@ -87,7 +87,7 @@ impl CanvasTheme {
         match self {
             CanvasTheme::Light => rgba(37, 99, 235, 0.38),
             CanvasTheme::Dark => rgba(99, 179, 237, 0.3),
-            CanvasTheme::Blue => rgba(99, 179, 237, 0.32),
+            CanvasTheme::Blue => rgba(99, 179, 237, 0.3),
         }
     }
 }
@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn the_three_backgrounds_are_the_originals() {
+    fn charcoal_navy_and_light_canvas_colors() {
         let hex = |c: Color| {
             format!(
                 "{:02x}{:02x}{:02x}",
@@ -146,9 +146,12 @@ mod tests {
             )
         };
         assert_eq!(hex(CanvasTheme::Light.bg()), "ffffff");
-        assert_eq!(hex(CanvasTheme::Dark.bg()), "0f141a");
-        assert_eq!(hex(CanvasTheme::Blue.bg()), "0b1728");
-        assert_eq!(hex(CanvasTheme::Blue.dim_label()), "93c5fd");
+        assert_eq!(hex(CanvasTheme::Dark.bg()), "111419");
+        assert_eq!(hex(CanvasTheme::Blue.bg()), "0c1421");
+        assert_eq!(CanvasTheme::Blue.grid10(), rgba(40, 47, 59, 0.5));
+        assert_eq!(CanvasTheme::Blue.grid50(), rgba(40, 47, 59, 1.0));
+        assert_eq!(CanvasTheme::Blue.witness(), rgba(99, 179, 237, 0.3));
+        assert_eq!(hex(CanvasTheme::Blue.dim_label()), "eef4fc");
     }
 
     #[test]

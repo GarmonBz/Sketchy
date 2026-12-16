@@ -191,8 +191,19 @@ impl TrayTool {
 pub fn dock_card<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     let chrome = DrawingChrome::for_app(app);
     let mut strip = row![].spacing(TRAY_GAP).align_y(Alignment::Center);
-    for tool in TrayTool::ALL {
-        strip = strip.push(tray_tile(app, tool, d));
+    let more_overflow = uses_more_menu(app);
+    let tile_w = d.tray_button().0;
+    let origin_x = ((app.window_size.width - chrome.tray_width) / 2.0).max(0.0);
+    for (index, tool) in TrayTool::ALL.iter().enumerate() {
+        if more_overflow {
+            // Tools whose center falls outside the window move to the
+            // labeled More menu instead of being laid out off-screen.
+            let center = origin_x + TRAY_PAD + index as f32 * (tile_w + TRAY_GAP) + tile_w / 2.0;
+            if center > app.window_size.width {
+                continue;
+            }
+        }
+        strip = strip.push(tray_tile(app, *tool, d));
     }
 
     let scroll = scrollable(strip)
@@ -203,7 +214,83 @@ pub fn dock_card<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         .direction(scrollable::Direction::Horizontal(
             scrollable::Scrollbar::new().width(0).scroller_width(0),
         ));
-    kit::tray_surface(scroll)
+    if SizeClass::of(app.window_size.width) == SizeClass::Wide {
+        container(scroll).padding(TRAY_PAD).into()
+    } else {
+        kit::tray_surface(scroll)
+    }
+}
+
+/// Full-width desktop tool dock at the bottom of the Wide workspace, with the
+/// 12-tool group centred and all tools reachable without scrolling.
+pub fn dock_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
+    let center = dock_card(app, d);
+    let side = (app.window_size.width - DrawingChrome::for_app(app).tray_width - 24.0) * 0.5;
+    let tools: Element<'a, Message> = if side >= 132.0 {
+        let name =
+            TrayTool::ALL
+                .into_iter()
+                .find(|t| t.is_active(app))
+                .map_or("Select", |t| match t {
+                    TrayTool::Wall => "Exterior wall",
+                    TrayTool::Inner => "Interior wall",
+                    _ => t.label(),
+                });
+        let left = column![
+            text(crate::identity::display_name().to_uppercase())
+                .font(BSC_SEMIBOLD)
+                .size(TEXT_11)
+                .color(tokens::muted()),
+            text(format!("Tool · {name}"))
+                .font(BARLOW_SEMIBOLD)
+                .size(14)
+                .color(tokens::text())
+        ]
+        .spacing(4);
+        let right = column![
+            text("SHORTCUTS")
+                .font(BSC_SEMIBOLD)
+                .size(TEXT_11)
+                .color(tokens::muted()),
+            text("F1   Key guide")
+                .font(BARLOW_MEDIUM)
+                .size(TEXT_12)
+                .color(tokens::text())
+        ]
+        .spacing(4)
+        .align_x(Alignment::End);
+        row![
+            container(left).width(Length::Fill).padding([0, 10]),
+            center,
+            container(right)
+                .width(Length::Fill)
+                .align_x(Alignment::End)
+                .padding([0, 10])
+        ]
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
+    } else {
+        container(center)
+            .width(Length::Fill)
+            .align_x(Alignment::Center)
+            .into()
+    };
+    container(tools)
+        .width(Length::Fill)
+        .height(Length::Fixed(layout::DOCK_H))
+        .align_y(Alignment::Center)
+        .padding([0.0, 12.0])
+        .style(|_| container::Style {
+            background: Some(Background::Color(tokens::bar())),
+            border: Border {
+                color: tokens::rule(),
+                width: 1.0,
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// Bottom horizontally scrollable tool bar for `Compact` (`< 700px`).
@@ -244,10 +331,90 @@ pub fn compact_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
 
 /// Pop-up overlay for open tray fly-outs.
 pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
+    if app.ui.overflow_menu {
+        return Some(overflow_overlay(app));
+    }
     if let Some(tool) = app.ui.tray_flyout.filter(|t| t.has_flyout()) {
         return Some(flyout_overlay(app, tool));
     }
     None
+}
+
+/// True when the labeled More menu is offered for tool overflow.
+pub fn uses_more_menu(app: &App) -> bool {
+    let class = SizeClass::of(app.window_size.width);
+    if class != SizeClass::Medium {
+        return false;
+    }
+    app.window_size.width < 824.0
+        || (app.ui.density == Density::Touch && app.window_size.width < 896.0)
+}
+
+/// Labeled More button for the narrow Medium layout (700..823 px).
+pub fn more_button<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
+    kit::with_id(
+        "tools-more",
+        kit::chip(
+            "More",
+            app.ui.overflow_menu,
+            Some(Message::Ui(UiMsg::ToggleOverflowMenu)),
+            d,
+        ),
+    )
+}
+
+fn overflow_overlay<'a>(app: &'a App) -> Element<'a, Message> {
+    let d = app.ui.density;
+    let width = 236.0;
+    let entries: Vec<MenuEntry<'static>> = TrayTool::ALL
+        .iter()
+        .map(|tool| MenuEntry::Item {
+            icon: Some(tool.icon()),
+            label: tool.label(),
+            shortcut: None,
+            checked: tool.is_active(app),
+            focused: false,
+            on_press: Some(Message::Ui(UiMsg::OverflowTool(*tool))),
+        })
+        .collect();
+    let header = container(
+        text("More tools")
+            .font(BSC_SEMIBOLD)
+            .size(TEXT_11)
+            .color(tokens::muted()),
+    )
+    .width(Length::Fixed(width))
+    .padding([6, 10])
+    .style(|_| container::Style {
+        background: Some(Background::Color(tokens::panel())),
+        border: Border {
+            color: tokens::rule(),
+            width: 1.0,
+            radius: RADIUS_CONTROL.into(),
+        },
+        shadow: tokens::floating_shadow(),
+        ..container::Style::default()
+    });
+    let card = column![header, kit::menu(entries, width, d)]
+        .width(Length::Fixed(width))
+        .spacing(4);
+    let canvas = layout::canvas_rect(app);
+    let left = (canvas.x + canvas.width / 2.0 - width / 2.0).clamp(
+        canvas.x + CHROME_INSET,
+        (canvas.x + canvas.width - width - CHROME_INSET).max(canvas.x + CHROME_INSET),
+    );
+    let positioned = container(opaque(card))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: SPACE_3,
+            left,
+            right: SPACE_3,
+            bottom: DrawingChrome::for_app(app).tray_clearance(),
+        })
+        .align_x(Alignment::Start)
+        .align_y(iced::alignment::Vertical::Bottom);
+    opaque(mouse_area(positioned).on_press(Message::Ui(UiMsg::CloseOverlays)))
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +443,11 @@ fn tray_tile<'a>(app: &'a App, tool: TrayTool, d: Density) -> Element<'a, Messag
 
     let with_mark: Element<'a, Message> = if has_fly {
         let mark_color = if active || flyout_open {
-            tokens::on_accent()
+            if crate::theme::interface_theme() == crate::theme::InterfaceTheme::Dark {
+                tokens::bar()
+            } else {
+                tokens::on_accent()
+            }
         } else {
             tokens::muted()
         };
@@ -588,7 +759,8 @@ fn flyout_overlay<'a>(app: &'a App, tool: TrayTool) -> Element<'a, Message> {
 
     let bottom_pad = match class {
         SizeClass::Compact => d.bar_h() + 8.0,
-        SizeClass::Wide | SizeClass::Medium => DrawingChrome::for_app(app).tray_clearance(),
+        SizeClass::Wide => layout::DOCK_H + 8.0,
+        SizeClass::Medium => DrawingChrome::for_app(app).tray_clearance(),
     };
 
     let canvas = layout::canvas_rect(app);
@@ -600,21 +772,31 @@ fn flyout_overlay<'a>(app: &'a App, tool: TrayTool) -> Element<'a, Message> {
         .ui
         .tray_scroll_x
         .clamp(0.0, (natural - chrome.tray_width).max(0.0));
-    let tool_x = canvas.x
-        + (canvas.width - chrome.tray_width) / 2.0
-        + TRAY_PAD
-        + index * (d.tray_button().0 + TRAY_GAP)
-        + d.tray_button().0 / 2.0
-        - scroll_x;
+    let tray_origin_x = if class == SizeClass::Wide {
+        ((app.window_size.width - chrome.tray_width) / 2.0).max(0.0)
+    } else {
+        canvas.x + (canvas.width - chrome.tray_width) / 2.0
+    };
+    let tool_x =
+        tray_origin_x + TRAY_PAD + index * (d.tray_button().0 + TRAY_GAP) + d.tray_button().0 / 2.0
+            - scroll_x;
+    let (clamp_left, clamp_right) = if class == SizeClass::Wide {
+        (
+            CHROME_INSET,
+            (app.window_size.width - width - CHROME_INSET).max(CHROME_INSET),
+        )
+    } else {
+        (
+            canvas.x + CHROME_INSET,
+            (canvas.x + canvas.width - width - CHROME_INSET).max(canvas.x + CHROME_INSET),
+        )
+    };
     let center = if class == SizeClass::Compact {
         canvas.x + canvas.width / 2.0
     } else {
         tool_x
     };
-    let left = (center - width / 2.0).clamp(
-        canvas.x + CHROME_INSET,
-        (canvas.x + canvas.width - width - CHROME_INSET).max(canvas.x + CHROME_INSET),
-    );
+    let left = (center - width / 2.0).clamp(clamp_left, clamp_right);
 
     let positioned = container(opaque(card))
         .width(Length::Fill)

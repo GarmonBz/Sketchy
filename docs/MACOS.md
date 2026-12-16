@@ -1,4 +1,4 @@
-# Building Sketch Rust on macOS
+# Building Sketchy on macOS
 
 Apple Silicon (`aarch64-apple-darwin`) packaging for a `.app` and optional `.dmg`.
 macOS release CI signs and notarizes the arm64 disk image before publishing to GitHub Releases.
@@ -30,7 +30,7 @@ cargo build --release -p sketch-app --target aarch64-apple-darwin
 ./tools/package-macos.sh
 ```
 
-Produces `dist/macos/Sketch Rust.app` with the arm64 binary, `AppIcon.icns`, and the default symbol library. Requires [`cargo-bundle`](https://crates.io/crates/cargo-bundle) 0.12 (the script installs it if missing).
+Produces `dist/macos/Sketchy.app` with the arm64 binary, `AppIcon.icns`, and the default symbol library. Requires [`cargo-bundle`](https://crates.io/crates/cargo-bundle) 0.12 (the script installs it if missing).
 
 The packaged app stores symbol library edits in `~/Library/Application Support/SketchRust/symbols.json`. To carry over custom symbols from an older macOS build that kept edits in the app bundle, export the library before replacing the old app and import it into the new one.
 

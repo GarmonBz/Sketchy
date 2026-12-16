@@ -9,8 +9,8 @@
 
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    button, checkbox, column, container, image, mouse_area, opaque, row, scrollable, slider, text,
-    text_input, Column, Space,
+    button, checkbox, column, container, image, opaque, row, scrollable, slider, text, text_input,
+    Column, Space,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
 
@@ -19,7 +19,9 @@ use crate::icons;
 use crate::statusbar::{PitchOption, StatusMsg};
 use crate::ui::fonts::{BARLOW, BARLOW_MEDIUM, BARLOW_SEMIBOLD, BSC_SEMIBOLD};
 use crate::ui::kit;
-use crate::ui::layout::{DrawingChrome, SizeClass, CHROME_GAP, CHROME_INSET, CONTROL_LANE_W};
+use crate::ui::layout::{
+    DrawingChrome, SizeClass, CHROME_GAP, CHROME_INSET, CONTROL_LANE_W, STATUS_STRIP_H, VIEW_ROW_H,
+};
 use crate::ui::tokens::{
     self, Density, FOCUS_RING_WIDTH, RADIUS_CONTROL, RADIUS_DIALOG, SPACE_1, SPACE_2, TEXT_11,
     TEXT_12, TEXT_13,
@@ -64,12 +66,235 @@ pub(crate) fn zoom_row(app: &App) -> usize {
     }
 }
 
-/// Drawing controls and tray share a dock row rather than overlapping layers.
+/// Fixed Wide view row: zoom and Fit on the left, display/snap controls on
+/// the right, sitting between the document bar and the canvas/right panel.
+pub fn view_row<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
+    let chrome = DrawingChrome::for_app(app);
+    let show_underlay = app.pages.len() > 1 || app.pages.underlay_label() != "Underlay: None";
+    let show_underlay_chip = show_underlay && app.window_size.width >= 1160.0;
+
+    let mut left = row![bounded_pill(
+        zoom_group(app, d, true),
+        chrome.zoom_width.max(300.0),
+        "drawing-zoom"
+    )]
+    .spacing(SPACE_1)
+    .align_y(Alignment::Center);
+    if show_underlay_chip {
+        left = left.push(bounded_pill(
+            underlay_chip(app, d),
+            CONTROL_LANE_W.min(220.0),
+            "drawing-underlay",
+        ));
+    }
+
+    let mut right = row![
+        bounded_pill(snap_group(app, d, true), 520.0, "drawing-snap"),
+        pill_surface(north_chip(app, d)),
+    ]
+    .spacing(SPACE_1)
+    .align_y(Alignment::Center);
+    if matches!(d, Density::Touch) {
+        let pad_btn = chip_toggle(
+            "Pad",
+            None,
+            app.touch_panel_open,
+            Message::TouchPanelToggle,
+            d,
+        );
+        let laser_btn = chip_toggle(
+            "Laser",
+            Some("bluetooth"),
+            app.disto.phase != crate::disto::Phase::Idle || app.disto.connected.is_some(),
+            Message::Disto(crate::disto::DistoMsg::Connect),
+            d,
+        );
+        right = right.push(pill_surface(
+            row![pad_btn, laser_btn].spacing(SPACE_1).into(),
+        ));
+    }
+
+    container(
+        row![left, Space::new().width(Length::Fill), right]
+            .spacing(CHROME_GAP)
+            .align_y(Alignment::Center)
+            .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(VIEW_ROW_H))
+    .padding([0.0, CHROME_INSET])
+    .align_y(Alignment::Center)
+    .style(|_| container::Style {
+        background: Some(Background::Color(tokens::bar())),
+        border: Border {
+            color: tokens::rule(),
+            width: 1.0,
+            ..Border::default()
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// Wide status strip directly above the dock, between the left and right
+/// panels. Shows contextual drawing guidance and the active page.
+pub fn status_strip<'a>(app: &'a App, _d: Density) -> Element<'a, Message> {
+    let selected =
+        if app.view.mode == crate::view_state::Mode::Select && app.selection.polys.len() == 1 {
+            app.drawing
+                .polygons
+                .iter()
+                .find(|p| app.selection.polys.contains(&p.id))
+        } else {
+            None
+        };
+    let guidance = selected.map_or_else(
+        || super::tape::guidance(app),
+        |p| {
+            let label = if p.name.is_empty() {
+                p.kind.as_str()
+            } else {
+                p.name.as_str()
+            };
+            format!("{label} selected")
+        },
+    );
+    let page = app.pages.page_name(app.pages.current);
+    let right_text = selected.map_or_else(
+        || format!("{page}  ·  {}%", app.view.zoom_percent()),
+        |p| format!("Net area  {}", app.drawing.options.units.area(p.area)),
+    );
+    let mut status = row![];
+    if matches!(
+        app.view.mode,
+        crate::view_state::Mode::DrawExterior | crate::view_state::Mode::DrawInterior
+    ) && !app.drawing.hud.down
+        && app.drawing.buffer.is_empty()
+    {
+        status = status.push(
+            text("pen up")
+                .font(BSC_SEMIBOLD)
+                .size(TEXT_12)
+                .color(tokens::link()),
+        );
+    }
+    container(
+        status
+            .push(
+                container(
+                    text(guidance)
+                        .font(BARLOW_MEDIUM)
+                        .size(TEXT_12)
+                        .color(tokens::text())
+                        .width(Length::Fill)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .width(Length::Fill)
+                .clip(true),
+            )
+            .push(
+                container(
+                    text(right_text)
+                        .font(BSC_SEMIBOLD)
+                        .size(TEXT_12)
+                        .color(if selected.is_some() {
+                            tokens::link()
+                        } else {
+                            tokens::muted()
+                        })
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .max_width(180)
+                .clip(true),
+            )
+            .spacing(SPACE_2)
+            .align_y(Alignment::Center)
+            .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(STATUS_STRIP_H))
+    .padding([0.0, 14.0])
+    .align_y(Alignment::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(tokens::panel())),
+        border: Border {
+            color: tokens::rule(),
+            width: 1.0,
+            ..Border::default()
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// Drawing overlays inside the canvas stack. Wide places the fixed view row
+/// and bottom dock in the outer layout, so only canvas-local overlays remain.
 pub fn bars_layer<'a>(app: &'a App) -> Element<'a, Message> {
     let sc = SizeClass::of(app.window_size.width);
     let d = app.ui.density;
     let chrome = DrawingChrome::for_app(app);
     let corners_at_top = chrome.controls_at_top;
+    if sc == SizeClass::Wide {
+        let ruler_inset = if app.view.rulers {
+            crate::sketch_canvas::RULER_THICKNESS
+        } else {
+            0.0
+        };
+        let minimap_el: Option<Element<'a, Message>> = app.mini_map.as_ref().map(|handle| {
+            row![Space::new().width(Length::Fill), minimap_card(handle, sc)]
+                .width(Length::Fill)
+                .into()
+        });
+        let select_mode = matches!(
+            app.view.mode,
+            crate::view_state::Mode::Select
+                | crate::view_state::Mode::Fence
+                | crate::view_state::Mode::Lasso
+        );
+        let mut col = column![].spacing(SPACE_2).width(Length::Fill);
+        let touch_select = (select_mode && matches!(d, Density::Touch)).then(|| {
+            pill_surface(chip_toggle(
+                "Select more",
+                Some("selection-all"),
+                app.ui.select_more,
+                Message::Ui(UiMsg::ToggleSelectMore),
+                d,
+            ))
+        });
+        match (touch_select, minimap_el) {
+            (Some(pill), Some(mm)) => {
+                col = col.push(
+                    row![
+                        Space::new().width(Length::Fill),
+                        pill,
+                        Space::new().width(Length::Fill),
+                        mm,
+                    ]
+                    .align_y(Alignment::Start)
+                    .width(Length::Fill),
+                );
+            }
+            (Some(pill), None) => {
+                col = col.push(
+                    container(pill)
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                );
+            }
+            (None, Some(mm)) => col = col.push(mm),
+            (None, None) => {}
+        }
+        return container(col)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(Padding {
+                top: CHROME_INSET + ruler_inset,
+                right: CHROME_INSET,
+                bottom: CHROME_INSET,
+                left: CHROME_INSET + ruler_inset,
+            })
+            .into();
+    }
     let show_underlay = app.pages.len() > 1 || app.pages.underlay_label() != "Underlay: None";
     let metrics = top_layout_metrics(app, show_underlay);
     let ruler_inset = metrics.ruler_inset;
@@ -81,7 +306,7 @@ pub fn bars_layer<'a>(app: &'a App) -> Element<'a, Message> {
             "drawing-zoom",
         )
     };
-    let mk_snap = || bounded_pill(snap_group(app, d), chrome.snap_width, "drawing-snap");
+    let mk_snap = || bounded_pill(snap_group(app, d, false), chrome.snap_width, "drawing-snap");
     let north = pill_surface(north_chip(app, d));
     let underlay = show_underlay.then(|| {
         bounded_pill(
@@ -183,6 +408,13 @@ pub fn bars_layer<'a>(app: &'a App) -> Element<'a, Message> {
             );
         }
         if sc != SizeClass::Compact {
+            if super::tray::uses_more_menu(app) {
+                footer = footer.push(
+                    container(super::tray::more_button(app, d))
+                        .width(Length::Fill)
+                        .align_x(Alignment::End),
+                );
+            }
             footer = footer.push(
                 container(super::tray::dock_card(app, d))
                     .width(Length::Fill)
@@ -245,111 +477,27 @@ pub fn bars_layer<'a>(app: &'a App) -> Element<'a, Message> {
         .into()
 }
 
-/// Optional open popover layer rendered above the controls and tray.
-pub fn popover_layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
+/// Use window coordinates for both the trigger and the menu, even when
+/// the toolbar is outside the drawing canvas.
+pub fn with_popover<'a>(app: &'a App, chrome: Element<'a, Message>) -> Element<'a, Message> {
     let d = app.ui.density;
-    let chrome = DrawingChrome::for_app(app);
-    let corners_at_top = chrome.controls_at_top;
-
-    let (align_x, align_y, card): (Alignment, Alignment, Element<'a, Message>) =
-        if app.view.filter_open {
-            let va = if corners_at_top {
-                Alignment::Start
-            } else {
-                Alignment::End
-            };
-            (Alignment::End, va, show_popover(app, d))
-        } else {
-            let kind = app.ui.controls_popover?;
-            match kind {
-                ControlsPopover::Zoom => {
-                    let va = if corners_at_top {
-                        Alignment::Start
-                    } else {
-                        Alignment::End
-                    };
-                    (Alignment::Start, va, zoom_popover(app, d))
-                }
-                ControlsPopover::Fit => {
-                    let va = if corners_at_top {
-                        Alignment::Start
-                    } else {
-                        Alignment::End
-                    };
-                    (Alignment::Start, va, fit_popover(d))
-                }
-                ControlsPopover::Snap => {
-                    let va = if corners_at_top {
-                        Alignment::Start
-                    } else {
-                        Alignment::End
-                    };
-                    (Alignment::End, va, snap_popover(app, d))
-                }
-                ControlsPopover::North => (Alignment::End, Alignment::Start, north_popover(app, d)),
-                ControlsPopover::Underlay => {
-                    (Alignment::Start, Alignment::Start, underlay_popover(app, d))
-                }
+    let (trigger, card) = if app.view.filter_open {
+        ("display-trigger", show_popover(app, d))
+    } else {
+        match app.ui.controls_popover {
+            Some(ControlsPopover::Zoom) => ("zoom-trigger", zoom_popover(app, d)),
+            Some(ControlsPopover::Snap) => ("pitch-trigger", snap_popover(app, d)),
+            Some(ControlsPopover::North) => ("north-trigger", north_popover(app, d)),
+            Some(ControlsPopover::Underlay) => ("underlay-trigger", underlay_popover(app, d)),
+            None => {
+                return iced::widget::stack![kit::isolate_operate(chrome)]
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
             }
-        };
-
-    let show_underlay = app.pages.len() > 1 || app.pages.underlay_label() != "Underlay: None";
-    let metrics = top_layout_metrics(app, show_underlay);
-    let ruler_inset = metrics.ruler_inset;
-
-    let row = if !corners_at_top || metrics.single_row {
-        1
-    } else if app.view.filter_open || app.ui.controls_popover == Some(ControlsPopover::Snap) {
-        if metrics.snap_shares_r2 {
-            2
-        } else {
-            3
         }
-    } else if matches!(
-        app.ui.controls_popover,
-        Some(ControlsPopover::Zoom | ControlsPopover::Fit | ControlsPopover::Underlay)
-    ) {
-        2
-    } else {
-        1
     };
-    let bar_offset = if align_y == Alignment::Start {
-        chrome.top_popover_offset(row) + ruler_inset
-    } else {
-        chrome.tray_clearance()
-    };
-    let pad = Padding {
-        top: if align_y == Alignment::Start {
-            bar_offset
-        } else {
-            SPACE_2
-        },
-        bottom: if align_y == Alignment::End {
-            bar_offset
-        } else {
-            SPACE_2
-        },
-        left: CHROME_INSET + ruler_inset,
-        right: CHROME_INSET,
-    };
-
-    let positioned = container(opaque(card))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(pad)
-        .align_x(align_x)
-        .align_y(align_y);
-
-    Some(
-        iced::widget::stack![
-            mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
-                .on_press(Message::Ui(UiMsg::CloseOverlays)),
-            positioned,
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into(),
-    )
+    kit::dropdown(chrome, trigger, card, Message::Ui(UiMsg::CloseOverlays))
 }
 
 // ---------------------------------------------------------------------------
@@ -359,7 +507,6 @@ pub fn popover_layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
 fn zoom_group<'a>(app: &'a App, d: Density, at_top: bool) -> Element<'a, Message> {
     let pct = format!("{}%", app.view.zoom_percent());
     let zoom_open = app.ui.controls_popover == Some(ControlsPopover::Zoom);
-    let fit_open = app.ui.controls_popover == Some(ControlsPopover::Fit);
 
     let zoom_fence = kit::tooltip(
         compact_icon_btn(
@@ -375,47 +522,34 @@ fn zoom_group<'a>(app: &'a App, d: Density, at_top: bool) -> Element<'a, Message
             iced::widget::tooltip::Position::Top
         },
     );
-    let fit_btn = kit::long_press(
-        mouse_area(chip_toggle(
+    row![
+        compact_icon_btn("minus", false, Message::Status(StatusMsg::ZoomOut), d),
+        kit::with_id(
+            "zoom-trigger",
+            chip_toggle(
+                pct,
+                None,
+                zoom_open,
+                Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Zoom)),
+                d,
+            )
+        ),
+        compact_icon_btn("plus", false, Message::Status(StatusMsg::ZoomIn), d),
+        zoom_fence,
+        chip_toggle(
             "Fit",
             Some("arrows-out"),
             false,
             Message::Status(StatusMsg::CenterFit),
             d,
-        ))
-        .on_right_press(Message::Ui(UiMsg::ToggleControlsPopover(
-            ControlsPopover::Fit,
-        ))),
-        Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Fit)),
-    );
-
-    let fit_menu = compact_icon_btn(
-        "caret-down",
-        fit_open,
-        Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Fit)),
-        d,
-    );
-
-    row![
-        compact_icon_btn("minus", false, Message::Status(StatusMsg::ZoomOut), d),
-        chip_toggle(
-            pct,
-            None,
-            zoom_open,
-            Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Zoom)),
-            d,
         ),
-        compact_icon_btn("plus", false, Message::Status(StatusMsg::ZoomIn), d),
-        zoom_fence,
-        fit_btn,
-        fit_menu,
     ]
     .spacing(SPACE_1)
     .align_y(Alignment::Center)
     .into()
 }
 
-fn snap_group<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
+fn snap_group<'a>(app: &'a App, d: Density, wide_display: bool) -> Element<'a, Message> {
     let pitch_open = app.ui.controls_popover == Some(ControlsPopover::Snap);
     let show_open = app.view.filter_open;
     let dim_label = if !app.view.dimensions {
@@ -451,19 +585,25 @@ fn snap_group<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
             Message::Status(StatusMsg::ToggleSnap),
             d,
         ),
-        chip_toggle(
-            app.view.pitch_label(),
-            None,
-            pitch_open || app.view.area_snap,
-            Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Snap)),
-            d,
+        kit::with_id(
+            "pitch-trigger",
+            chip_toggle(
+                app.view.pitch_label(),
+                None,
+                pitch_open || app.view.area_snap,
+                Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Snap)),
+                d,
+            )
         ),
-        chip_toggle(
-            "Show",
-            Some("funnel"),
-            show_open,
-            Message::Status(StatusMsg::ToggleFilter),
-            d,
+        kit::with_id(
+            "display-trigger",
+            chip_toggle(
+                if wide_display { "Display" } else { "Show" },
+                Some("funnel"),
+                show_open,
+                Message::Status(StatusMsg::ToggleFilter),
+                d,
+            )
         ),
         chip_toggle(
             dim_label,
@@ -481,12 +621,15 @@ fn snap_group<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
 fn north_chip<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     let deg = format!("{}°", app.pages.page().north_angle.round() as i64);
     let open = app.ui.controls_popover == Some(ControlsPopover::North);
-    chip_toggle(
-        deg,
-        Some("compass"),
-        open,
-        Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::North)),
-        d,
+    kit::with_id(
+        "north-trigger",
+        chip_toggle(
+            deg,
+            Some("compass"),
+            open,
+            Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::North)),
+            d,
+        ),
     )
 }
 
@@ -494,12 +637,15 @@ fn underlay_chip<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     let label = app.pages.underlay_label();
     let active = label != "Underlay: None";
     let open = app.ui.controls_popover == Some(ControlsPopover::Underlay);
-    chip_toggle(
-        label,
-        Some("files"),
-        active || open,
-        Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Underlay)),
-        d,
+    kit::with_id(
+        "underlay-trigger",
+        chip_toggle(
+            label,
+            Some("files"),
+            active || open,
+            Message::Ui(UiMsg::ToggleControlsPopover(ControlsPopover::Underlay)),
+            d,
+        ),
     )
 }
 
@@ -571,22 +717,6 @@ fn zoom_popover<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     ]
     .spacing(SPACE_2)
     .width(Length::Fixed(240.0));
-
-    kit::popover(body, RADIUS_DIALOG)
-}
-
-fn fit_popover<'a>(d: Density) -> Element<'a, Message> {
-    let body = column![
-        kit::text_button("Center", Some(Message::Status(StatusMsg::CenterSketch)), d),
-        kit::text_button(
-            "Center & Fit",
-            Some(Message::Status(StatusMsg::CenterFit)),
-            d
-        ),
-        kit::text_button("Zoom Fence", Some(Message::Status(StatusMsg::ZoomFence)), d),
-    ]
-    .spacing(SPACE_1)
-    .width(Length::Fixed(164.0));
 
     kit::popover(body, RADIUS_DIALOG)
 }
@@ -674,7 +804,7 @@ fn show_popover<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
             .collect(),
         d,
     );
-    let body = column![
+    let mut body = column![
         text("Show in sketch")
             .font(BARLOW_SEMIBOLD)
             .size(TEXT_13)
@@ -689,7 +819,35 @@ fn show_popover<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         formats,
     ]
     .spacing(SPACE_2)
-    .width(Length::Fixed(204.0));
+    .width(Length::Fixed(224.0));
+
+    if app.pages.len() > 1 {
+        let current = app.pages.underlay_label();
+        let mut underlay = Column::new().spacing(SPACE_1);
+        for (idx, label) in app.pages.underlay_options() {
+            underlay = underlay.push(kit::list_row_owned(
+                kit::OwnedListRowProps {
+                    swatch: None,
+                    title: label.clone(),
+                    value: None,
+                    selected: current == label,
+                    flagged: false,
+                    focused: false,
+                    on_press: Some(Message::Status(StatusMsg::Underlay(idx))),
+                },
+                d,
+            ));
+        }
+        body = body
+            .push(kit::divider())
+            .push(
+                text("Underlay page")
+                    .font(BARLOW_SEMIBOLD)
+                    .size(TEXT_13)
+                    .color(tokens::text()),
+            )
+            .push(underlay);
+    }
 
     kit::popover(body, RADIUS_DIALOG)
 }
@@ -726,6 +884,9 @@ fn north_popover<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
 fn underlay_popover<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     let current = app.pages.underlay_label();
     let options = app.pages.underlay_options();
+    // Leave room for the row padding and scrollbar. Grow only for extra page digits.
+    let extra_digits = app.pages.len().to_string().len().saturating_sub(1);
+    let menu_width = 136.0 + 8.0 * extra_digits as f32;
     let mut col = Column::new().spacing(SPACE_1).width(Length::Fill);
     for (idx, label) in options {
         let selected = current == label;
@@ -760,7 +921,7 @@ fn underlay_popover<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         scroll,
     ]
     .spacing(SPACE_2)
-    .width(Length::Fixed(210.0));
+    .width(Length::Fixed(menu_width));
 
     kit::popover(body, RADIUS_DIALOG)
 }

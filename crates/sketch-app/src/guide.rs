@@ -46,7 +46,7 @@ pub const TOPICS: &[Topic] = &[
             Para("Sketch draws floor plans to scale and calculates their areas. A sketch is made of exterior and interior walls, the areas they enclose, and symbols and room labels placed on top."),
             Heading("The workspace"),
             Points(&[
-                "Top bar: Menu, document name and Save status pill, Page tabs, Undo/Redo with history, Command search (Ctrl + K), and Send to report or Export.",
+                "Top bar: Menu, document name and Save status pill, Page tabs, Undo/Redo with history, Command search (Ctrl + K), and Review report (Windows) or Export.",
                 "Areas drawer (F6): Drawn areas grouped by type with live totals and GLA, the area Types palette, and Layers. Press F4 to open the Area types editor.",
                 "Tool tray: Floating bottom bar with Select, Wall, Inner, Area, Shape, Curve, Measure, Label, Insert, and Pan. Click a tool twice or tap its chevron for fly-outs (Circle, Cutout, Bay window).",
                 "Inspector: Appears on the right whenever something is selected so you can adjust lengths, line styles, area properties, labels, symbols, or background images.",
@@ -181,17 +181,18 @@ pub const TOPICS: &[Topic] = &[
                 "Saving without making changes adds no new version.",
             ]),
             Heading("Autosave"),
-            Para("While you work, Sketch Rust writes atomic recovery snapshots automatically. If the app closes unexpectedly, the next launch offers to restore your recovery snapshot, or use Menu > File > Recover autosave at any time. Configure intervals in Menu > Tools > Preferences."),
+            Para("While you work, Sketchy writes atomic recovery snapshots automatically. If the app closes unexpectedly, the next launch offers to restore your recovery snapshot, or use Menu > File > Recover autosave at any time. Configure intervals in Menu > Tools > Preferences."),
             Note("Recovery snapshots are cleared once you explicitly save or discard changes."),
         ],
     },
     Topic {
         title: "Appraise-It reports",
         blocks: &[
-            Para("Keep your editable source in a .skx file. On Windows, use Send to report in the top bar (and the controls below) to check an open Appraise-It Pro report, preview pages, optionally transfer the living unit's area totals (all six URAR area-breakdown fields), and append sketch addenda."),
+            Para("Keep your editable source in a .skx file. On Windows, use Review report in the top bar (and the controls below) to check an open Appraise-It Pro report, preview pages, transfer the living unit's area totals (all six URAR area-breakdown fields, included by default for an eligible report), and append sketch addenda."),
+            Note("For an eligible report, Include area totals starts checked. Review the proposed values, click Send sketch and area totals, then review and save the report in Appraise-It Pro. Clear the checkbox before sending to append sketch images only."),
             Heading("Export a sketch for your report"),
             Steps(&[
-                "Use Send to report when Appraise-It Pro is open, or Export > Export PNG / Export PDF for manual attachment.",
+                "Use Review report when Appraise-It Pro is open, or Export > Export PNG / Export PDF for manual attachment.",
                 "Verify area totals against the Inspector and Area breakdown before finalising report fields.",
             ]),
             Heading("If you used a previous preview with Appraise-It Pro"),
@@ -205,6 +206,11 @@ pub const TOPICS: &[Topic] = &[
 pub struct Guide {
     pub open: bool,
     pub topic: usize,
+    /// Full-window Review report view (Windows); the Guide keeps ownership of
+    /// the report session, preview and area-transfer state.
+    pub(crate) review_open: bool,
+    /// Preview page currently inspected in the review view.
+    pub(crate) review_page: usize,
     #[cfg(windows)]
     pub(crate) report_busy: bool,
     #[cfg(windows)]
@@ -219,6 +225,14 @@ pub struct Guide {
     pub(crate) area_preview: Option<Result<AreaTransfer, String>>,
     #[cfg(windows)]
     pub(crate) include_areas: bool,
+    #[cfg(windows)]
+    pub(crate) review_id: u64,
+    #[cfg(windows)]
+    sending: bool,
+    #[cfg(windows)]
+    pub(crate) floors: Vec<(String, f64)>,
+    #[cfg(windows)]
+    pub(crate) reviewed_source: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -227,15 +241,20 @@ pub enum GuideMsg {
     Open(usize),
     /// Switch topic from the list.
     Topic(usize),
+    /// Open the full-window report review view from the top bar, menu or
+    /// command palette.
+    OpenReview,
+    /// Inspect a specific rendered preview page without changing the send set.
+    ReviewPage(usize),
     Close,
     #[cfg(windows)]
     CheckReport,
     #[cfg(windows)]
-    ReportChecked(Result<ReportStatus, String>),
+    ReportChecked(u64, Result<ReportStatus, String>),
     #[cfg(windows)]
     PreviewSketch,
     #[cfg(windows)]
-    SketchRendered(Result<Vec<(usize, Handle)>, String>),
+    SketchRendered(u64, Result<Vec<(usize, Handle)>, String>),
     #[cfg(windows)]
     IncludeAreas(bool),
     #[cfg(windows)]
@@ -245,6 +264,20 @@ pub enum GuideMsg {
 }
 
 impl Guide {
+    #[cfg(windows)]
+    pub(crate) fn invalidate_preview(&mut self) {
+        self.review_id = self.review_id.wrapping_add(1);
+        self.sketch_preview.clear();
+        self.area_preview = None;
+        self.include_areas = false;
+        self.floors.clear();
+        self.reviewed_source = None;
+        self.review_page = 0;
+        // A send can already have written to the destination. Never unlock it
+        // early or let another send run while the worker is still active.
+        self.report_busy = self.sending;
+    }
+
     #[cfg(windows)]
     pub(crate) fn report_process_id(&self) -> Option<i32> {
         self.report_target
@@ -258,9 +291,7 @@ impl Guide {
         report: Report,
         area_target: Result<AreaTarget, String>,
     ) {
-        self.sketch_preview.clear();
-        self.area_preview = None;
-        self.include_areas = false;
+        self.invalidate_preview();
         let summary = report.summary();
         self.report_status = Some(match report.transfer_availability() {
             Ok(()) => {
@@ -282,11 +313,21 @@ impl Guide {
         pages: Vec<(usize, String)>,
         totals: Result<UnitAreaTotals, String>,
     ) -> Task<Message> {
-        self.open = true;
+        #[cfg(windows)]
+        {
+            self.open = false;
+            self.review_open = true;
+        }
+        #[cfg(not(windows))]
+        {
+            self.open = true;
+        }
         self.topic = INTEGRATION_TOPIC;
         if self.report_busy {
             return Task::none();
         }
+        self.invalidate_preview();
+        let id = self.review_id;
         let Some(report) = self.report_target.as_ref() else {
             self.report_status =
                 Some("Check for an open Appraise-It Pro report before previewing.".into());
@@ -302,11 +343,12 @@ impl Guide {
         self.report_busy = true;
         self.report_status = Some(report.summary());
         self.include_areas = false;
+        self.review_page = 0;
         self.area_preview = self.area_target.clone().map(|target| {
             target.and_then(|target| totals.map(|totals| AreaTransfer::new(target, totals)))
         });
-        Task::perform(appraise_it::render_pages(pages), |result| {
-            Message::Guide(GuideMsg::SketchRendered(result))
+        Task::perform(appraise_it::render_pages(pages), move |result| {
+            Message::Guide(GuideMsg::SketchRendered(id, result))
         })
     }
 
@@ -317,15 +359,33 @@ impl Guide {
                 self.topic = topic.min(TOPICS.len() - 1);
             }
             GuideMsg::Topic(topic) => self.topic = topic.min(TOPICS.len() - 1),
-            GuideMsg::Close => {
-                self.open = false;
+            GuideMsg::OpenReview => {
                 #[cfg(windows)]
                 {
+                    self.open = false;
+                    self.review_open = true;
+                }
+                #[cfg(not(windows))]
+                {
+                    self.open = true;
+                    self.topic = INTEGRATION_TOPIC;
+                }
+            }
+            GuideMsg::ReviewPage(index) => {
+                let count = self.sketch_preview.len();
+                if count > 0 {
+                    self.review_page = index.min(count - 1);
+                }
+            }
+            GuideMsg::Close => {
+                self.open = false;
+                self.review_open = false;
+                self.review_page = 0;
+                #[cfg(windows)]
+                {
+                    self.invalidate_preview();
                     self.report_target = None;
-                    self.sketch_preview.clear();
                     self.area_target = None;
-                    self.area_preview = None;
-                    self.include_areas = false;
                     if !self.report_busy {
                         self.report_status = None;
                     }
@@ -333,23 +393,26 @@ impl Guide {
             }
             #[cfg(windows)]
             GuideMsg::CheckReport => {
-                self.open = true;
-                self.topic = INTEGRATION_TOPIC;
+                self.open = false;
+                self.review_open = true;
+                self.review_page = 0;
                 if !self.report_busy {
+                    self.invalidate_preview();
+                    let id = self.review_id;
                     self.report_busy = true;
                     self.report_target = None;
-                    self.sketch_preview.clear();
                     self.area_target = None;
-                    self.area_preview = None;
-                    self.include_areas = false;
                     self.report_status = Some("Checking Appraise-It Pro session…".into());
-                    return Task::perform(appraise_it::check_report(), |result| {
-                        Message::Guide(GuideMsg::ReportChecked(result))
+                    return Task::perform(appraise_it::check_report(), move |result| {
+                        Message::Guide(GuideMsg::ReportChecked(id, result))
                     });
                 }
             }
             #[cfg(windows)]
-            GuideMsg::ReportChecked(result) => {
+            GuideMsg::ReportChecked(id, result) => {
+                if id != self.review_id {
+                    return Task::none();
+                }
                 self.report_busy = false;
                 match result {
                     Ok(ReportStatus::Open(report, area_target)) => {
@@ -370,32 +433,54 @@ impl Guide {
             #[cfg(windows)]
             GuideMsg::PreviewSketch => {}
             #[cfg(windows)]
-            GuideMsg::SketchRendered(result) => {
+            GuideMsg::SketchRendered(id, result) => {
+                if id != self.review_id || !self.report_busy || self.sending {
+                    return Task::none();
+                }
                 self.report_busy = false;
-                if let Some(report) = &self.report_target {
+                if let Some(report) = self.report_target.as_ref().map(Report::summary) {
                     match result {
-                        Ok(pages) => self.sketch_preview = pages,
+                        Ok(pages) => {
+                            if pages.is_empty() {
+                                self.invalidate_preview();
+                                self.report_status =
+                                    Some("No sketch images were rendered. Preview again.".into());
+                                return Task::none();
+                            }
+                            let has_images = !pages.is_empty();
+                            self.sketch_preview = pages;
+                            self.review_page = 0;
+                            // A fresh eligible review starts with area totals
+                            // checked; images-only resets still clear it.
+                            self.include_areas = has_images
+                                && self.report_target.is_some()
+                                && matches!(self.area_preview.as_ref(), Some(Ok(_)));
+                        }
                         Err(error) => {
-                            self.report_status = Some(format!("{}\n{error}", report.summary()));
+                            self.invalidate_preview();
+                            self.report_status = Some(format!("{report}\n{error}"));
                         }
                     }
                 }
             }
             #[cfg(windows)]
             GuideMsg::IncludeAreas(include) => {
-                self.include_areas = include && matches!(self.area_preview, Some(Ok(_)));
+                self.include_areas = include
+                    && !self.report_busy
+                    && !self.sketch_preview.is_empty()
+                    && matches!(self.area_preview, Some(Ok(_)));
             }
             #[cfg(windows)]
             GuideMsg::SendSketch => {
                 if !self.report_busy {
                     if self.report_target.is_none() {
-                        self.open = true;
-                        self.topic = INTEGRATION_TOPIC;
+                        self.open = false;
+                        self.review_open = true;
                         self.report_status =
                             Some("Check for an open Appraise-It Pro report before sending.".into());
                     } else if self.sketch_preview.is_empty() {
-                        self.open = true;
-                        self.topic = INTEGRATION_TOPIC;
+                        self.open = false;
+                        self.review_open = true;
                         self.report_status =
                             Some("Preview the sketch before sending it to Appraise-It Pro.".into());
                     } else if let Some(target) = self.report_target.take() {
@@ -408,8 +493,8 @@ impl Guide {
                         };
                         let included = areas.is_some();
                         let destination = target.sketch_destination();
-                        self.include_areas = false;
-                        self.report_busy = true;
+                        self.sending = true;
+                        self.invalidate_preview();
                         self.report_status = Some("Sending sketch to Appraise-It Pro…".into());
                         return Task::perform(
                             appraise_it::send_sketch(target, images, areas),
@@ -422,6 +507,7 @@ impl Guide {
             }
             #[cfg(windows)]
             GuideMsg::SketchSent(result, included, destination) => {
+                self.sending = false;
                 self.report_busy = false;
                 self.report_status = Some(result.map_or_else(
                     |error| error,
@@ -440,6 +526,89 @@ impl Guide {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn fresh_eligible_review_preselects_area_totals_and_resets_after_close() {
+        let mut guide = Guide::default();
+        guide.set_checked_report(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        );
+        assert!(!guide.include_areas, "no proposal yet");
+        let totals = [Some(2016), None, None, None, None, None];
+        let _ = guide.preview_sketch(vec![(1, "<svg/>".into()), (2, "<svg/>".into())], Ok(totals));
+        assert!(!guide.include_areas, "preparation clears the choice");
+        let _ = guide.update(GuideMsg::SketchRendered(
+            guide.review_id,
+            Ok(vec![
+                (1, Handle::from_bytes(vec![0])),
+                (2, Handle::from_bytes(vec![0])),
+            ]),
+        ));
+        assert!(
+            guide.include_areas,
+            "a fresh eligible review starts with totals checked"
+        );
+        let _ = guide.update(GuideMsg::IncludeAreas(false));
+        assert!(!guide.include_areas, "images only");
+        let _ = guide.update(GuideMsg::IncludeAreas(true));
+        assert!(guide.include_areas, "images-only can be reversed");
+        let _ = guide.update(GuideMsg::Close);
+        assert!(!guide.include_areas);
+
+        // A fresh review starts checked again and failed renders stay off.
+        guide.set_checked_report(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        );
+        let _ = guide.preview_sketch(vec![(1, "<svg/>".into())], Ok(totals));
+        let _ = guide.update(GuideMsg::SketchRendered(
+            guide.review_id,
+            Err("render failed".into()),
+        ));
+        assert!(!guide.include_areas);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn images_only_choice_is_not_changed_by_other_guide_updates() {
+        let mut guide = Guide::default();
+        guide.set_checked_report(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        );
+        let totals = [Some(2016), None, None, None, None, None];
+        let _ = guide.preview_sketch(vec![(1, "<svg/>".into())], Ok(totals));
+        let _ = guide.update(GuideMsg::SketchRendered(
+            guide.review_id,
+            Ok(vec![(1, Handle::from_bytes(vec![0]))]),
+        ));
+        assert!(guide.include_areas);
+        let _ = guide.update(GuideMsg::IncludeAreas(false));
+        let _ = guide.update(GuideMsg::Open(INTEGRATION_TOPIC));
+        let _ = guide.update(GuideMsg::Topic(0));
+        assert!(!guide.include_areas, "page/topic navigation keeps opt-out");
+    }
+
+    #[test]
+    fn open_review_switches_to_the_full_review_view_and_close_clears_it() {
+        let mut guide = Guide::default();
+        let _ = guide.update(GuideMsg::OpenReview);
+        #[cfg(windows)]
+        {
+            assert!(guide.review_open);
+            assert!(!guide.open, "the review replaces the guide article");
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(guide.open);
+            assert!(!guide.review_open);
+        }
+        let _ = guide.update(GuideMsg::Close);
+        assert!(!guide.review_open);
+        assert!(!guide.open);
+    }
 
     #[test]
     fn the_integration_shortcut_points_at_the_integration_topic() {
@@ -502,5 +671,83 @@ mod tests {
         assert_eq!(guide.topic, TOPICS.len() - 1);
         let _ = guide.update(GuideMsg::Close);
         assert!(!guide.open);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod audit_cases {
+    use super::*;
+    #[test]
+    fn audit_late_report_completion() {
+        let mut g = Guide::default();
+        let _ = g.update(GuideMsg::CheckReport);
+        let id = g.review_id;
+        let _ = g.update(GuideMsg::Close);
+        let _ = g.update(GuideMsg::OpenReview);
+        let _ = g.update(GuideMsg::ReportChecked(
+            id,
+            Ok(ReportStatus::Open(
+                Report::test_eligible_report(),
+                Ok(AreaTarget::test_target()),
+            )),
+        ));
+        assert!(
+            g.report_target.is_none(),
+            "cancelled lookup restored a report target"
+        );
+    }
+    #[test]
+    fn audit_failed_second_preview() {
+        let mut g = Guide::default();
+        g.set_checked_report(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        );
+        let _ = g.preview_sketch(
+            vec![(1, "<svg/>".into())],
+            Ok([Some(1980), None, None, None, None, None]),
+        );
+        let _ = g.update(GuideMsg::SketchRendered(
+            g.review_id,
+            Ok(vec![(1, Handle::from_bytes(vec![0]))]),
+        ));
+        assert!(g.include_areas);
+        let _ = g.preview_sketch(
+            vec![(2, "<svg/>".into())],
+            Ok([Some(2016), None, None, None, None, None]),
+        );
+        let _ = g.update(GuideMsg::SketchRendered(g.review_id, Err("failed".into())));
+        assert!(
+            g.report_busy || g.report_target.is_none() || g.sketch_preview.is_empty(),
+            "failed second render retained a sendable old preview"
+        );
+    }
+
+    #[test]
+    fn old_render_cannot_replace_newer_preview() {
+        let mut g = Guide::default();
+        g.set_checked_report(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        );
+        let _ = g.preview_sketch(vec![(1, String::new())], Ok([Some(100); 6]));
+        let id = g.review_id;
+        let _ = g.update(GuideMsg::Close);
+        g.set_checked_report(
+            Report::test_eligible_report(),
+            Ok(AreaTarget::test_target()),
+        );
+        let _ = g.preview_sketch(vec![(2, String::new())], Ok([Some(200); 6]));
+        let _ = g.update(GuideMsg::SketchRendered(
+            id,
+            Ok(vec![(1, Handle::from_bytes(vec![0]))]),
+        ));
+        assert!(g.report_busy && g.sketch_preview.is_empty());
+        let _ = g.update(GuideMsg::SketchRendered(
+            g.review_id,
+            Ok(vec![(2, Handle::from_bytes(vec![0]))]),
+        ));
+        assert!(g.include_areas);
+        assert_eq!(g.sketch_preview[0].0, 2);
     }
 }

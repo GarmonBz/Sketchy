@@ -101,11 +101,23 @@ impl AreaTransfer {
         unit_area_totals(&totals)
     }
 
-    pub(crate) fn summary(&self) -> String {
-        let mut lines = vec![format!(
+    pub(crate) fn destination(&self) -> String {
+        format!(
             "Dwelling {} · Unit {}",
             self.target.dwelling, self.target.unit
-        )];
+        )
+    }
+    pub(crate) fn changes(&self) -> impl Iterator<Item = (&'static str, &str, u64)> + '_ {
+        self.square_feet
+            .iter()
+            .enumerate()
+            .filter_map(|(i, value)| {
+                value.map(|sf| (AREA_FIELDS[i].1, self.target.values[i].as_str(), sf))
+            })
+    }
+
+    pub(crate) fn summary(&self) -> String {
+        let mut lines = vec![self.destination()];
         for (index, value) in self.square_feet.iter().enumerate() {
             if let Some(value) = value {
                 let current = &self.target.values[index];
@@ -538,7 +550,7 @@ impl Session {
         self.call(
             w!("InitializeWithPrompt"),
             "session selection",
-            &mut [Value::from_text("Sketch Rust")],
+            &mut [Value::from_text("Sketchy")],
         )?
         .boolean("InitializeWithPrompt")
     }
@@ -547,7 +559,7 @@ impl Session {
         let result = self.call(
             w!("InitializeForProcess"),
             "connecting to the reviewed session",
-            &mut [Value::from_i32(process_id), Value::from_text("Sketch Rust")],
+            &mut [Value::from_i32(process_id), Value::from_text("Sketchy")],
         )?;
         match result.data().vt {
             VT_BOOL => result.boolean("InitializeForProcess"),
@@ -969,7 +981,7 @@ fn append_sketches(
                     &mut [
                         Value::from_dispatch(image.0.clone()),
                         Value::from_text("FullPage"),
-                        Value::from_text(&format!("Sketch Rust · page {number}")),
+                        Value::from_text(&format!("Sketchy · page {number}")),
                         Value::from_text("SubjectPropertyImprovementSketch"),
                     ],
                 )?
@@ -1090,6 +1102,38 @@ fn append_legacy_sketch(session: &Session, existing: &mut HashSet<i32>, png: Val
         &mut args,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+impl AreaTarget {
+    pub(crate) fn test_target() -> Self {
+        Self {
+            dwelling: "1".into(),
+            unit: "1".into(),
+            values: Box::new([
+                "1980".into(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Report {
+    pub(crate) fn test_eligible_report() -> Self {
+        Self {
+            process_id: 4242,
+            path: "C:/Temp/eligible.skr".into(),
+            primary_form: "URAR".into(),
+            dynamic: true,
+            read_only: false,
+            repeatable_sketch_form: false,
+        }
+    }
 }
 
 #[cfg(test)]

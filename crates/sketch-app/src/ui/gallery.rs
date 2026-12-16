@@ -23,7 +23,7 @@ fn noop() -> Message {
 pub fn view(app: &App) -> Element<'_, Message> {
     let header = container(
         row![
-            text("Sketch Rust UI Kit Gallery")
+            text("Sketchy UI Kit Gallery")
                 .font(BARLOW_SEMIBOLD)
                 .size(TEXT_16)
                 .color(tokens::text()),

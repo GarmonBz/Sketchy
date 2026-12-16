@@ -11,13 +11,12 @@ use crate::theme::{self, hex, InterfaceTheme};
 // Colour tokens
 // ---------------------------------------------------------------------------
 
-/// Pop-ups, sheets, tray (`#181C23` / `#263F66` / `#DDE3EA`).
+/// Pop-ups, sheets, tray.
 pub fn bar() -> Color {
     theme::bg_bar()
 }
 
-/// The top bar (`#0A0E15` / `#263F66` / `#DDE3EA`): the deepest surface in
-/// Dark, the same as `bar` in the other themes.
+/// The top document bar.
 pub fn chrome() -> Color {
     match theme::interface_theme() {
         InterfaceTheme::Dark => theme::DARK_CHROME,
@@ -25,17 +24,17 @@ pub fn chrome() -> Color {
     }
 }
 
-/// Ledger, inspector, dialogs (`#181C23` / `#1E3150` / `#F7F8FA`).
+/// Ledger, inspector, dialogs.
 pub fn panel() -> Color {
     theme::bg_panel()
 }
 
-/// Active tab, selected tile, non-input field (`#20252E` / `#17243A` / `#E9EDF2`).
+/// Active tab, selected tile, non-input field.
 pub fn field() -> Color {
     theme::bg_app()
 }
 
-/// Text inputs (`#20252E` / `#17243A` / `#FFFFFF` in Light per spec).
+/// Text inputs.
 pub fn input_bg() -> Color {
     match theme::interface_theme() {
         InterfaceTheme::Light => Color::WHITE,
@@ -43,7 +42,7 @@ pub fn input_bg() -> Color {
     }
 }
 
-/// Hovered and pressed rows and buttons (`#353941` / `#34547F` / `#CFD8E3`).
+/// Hovered and pressed rows and buttons.
 pub fn hover() -> Color {
     theme::bg_hover()
 }
@@ -53,7 +52,7 @@ pub fn pressed() -> Color {
     theme::over(accent(), 0.22, hover())
 }
 
-/// Active tool, selection, primary button (`#0091FF` / `#2B8AD6` / `#1677BD`).
+/// Active tool, selection, primary button.
 pub fn accent() -> Color {
     theme::accent()
 }
@@ -63,19 +62,49 @@ pub fn accent_soft() -> Color {
     theme::over(accent(), 0.16, panel())
 }
 
-/// 1px separators and outlines (`#282F3B` / `#4A668C` / `#AAB4C0`).
+/// 1px separators and outlines.
 pub fn rule() -> Color {
     theme::border()
 }
 
-/// Primary text (`#F0F4F8` / `#D4D4D4` / `#20252B`).
+/// Primary text.
 pub fn text() -> Color {
     theme::text_alt()
 }
 
-/// Secondary text (`#8B98A5` / `#9A9A9A` / `#586474`).
+/// Secondary text.
 pub fn muted() -> Color {
     theme::muted_alt()
+}
+
+/// Quiet metadata text.
+#[allow(dead_code)]
+pub fn subtle() -> Color {
+    match theme::interface_theme() {
+        InterfaceTheme::Dark => hex(0x9ca5b0),
+        InterfaceTheme::Blue => hex(0x8fa5bc),
+        InterfaceTheme::Light => hex(0x586474),
+    }
+}
+
+/// Focus outline and selected controls.
+#[allow(dead_code)]
+pub fn focus() -> Color {
+    match theme::interface_theme() {
+        InterfaceTheme::Dark => theme::DARK_FOCUS,
+        InterfaceTheme::Blue => hex(0x66bdff),
+        InterfaceTheme::Light => hex(0x1677bd),
+    }
+}
+
+/// Saved or connected status with a text label.
+#[allow(dead_code)]
+pub fn ready() -> Color {
+    match theme::interface_theme() {
+        InterfaceTheme::Dark => theme::DARK_READY,
+        InterfaceTheme::Blue => hex(0x5edbc0),
+        InterfaceTheme::Light => hex(0x1f7a66),
+    }
 }
 
 /// Disabled text and icons.
@@ -83,12 +112,12 @@ pub fn disabled() -> Color {
     theme::over(text(), 0.42, panel())
 }
 
-/// Drawing surface background (`#0F141A` / `#0B1728` / `#FFFFFF`).
+/// Drawing surface background.
 pub fn canvas() -> Color {
     theme::bg_canvas()
 }
 
-/// Text buttons on panels (`#63B3ED` / `#63B3ED` / `#1677BD`).
+/// Text buttons on panels.
 pub fn link() -> Color {
     match theme::interface_theme() {
         InterfaceTheme::Light => hex(0x1677bd),
@@ -106,7 +135,7 @@ pub fn tape_ink() -> Color {
     hex(0x1e1e1e)
 }
 
-/// "Needs a type" and destructive text (`#FC8181` / `#FC8181` / `#C53030`).
+/// "Needs a type" and destructive text.
 pub fn flag() -> Color {
     match theme::interface_theme() {
         InterfaceTheme::Light => hex(0xc53030),
@@ -314,26 +343,49 @@ mod tests {
         theme::set_interface_theme(InterfaceTheme::Dark);
     }
 
-    /// The Dark theme uses the field precision CAD palette (2026-11-17).
+    /// Dark uses the Sketchie 0.5 charcoal dark palette.
     #[test]
-    fn dark_theme_uses_the_cad_palette() {
+    fn dark_theme_uses_the_charcoal_palette() {
         theme::set_interface_theme(InterfaceTheme::Dark);
-        assert_eq!(accent(), hex(0x0091ff));
-        assert_eq!(canvas(), hex(0x0f141a));
-        assert_eq!(chrome(), hex(0x0a0e15));
-        assert_eq!(panel(), hex(0x181c23));
-        assert_eq!(bar(), hex(0x181c23));
-        assert_eq!(field(), hex(0x20252e));
-        assert_eq!(hover(), hex(0x353941));
-        assert_eq!(rule(), hex(0x282f3b));
-        assert_eq!(text(), hex(0xf0f4f8));
-        assert_eq!(muted(), hex(0x8b98a5));
+        assert_eq!(text(), hex(0xf1f3f6));
+        assert_eq!(muted(), hex(0xb9bfc7));
+        assert_eq!(subtle(), hex(0x9ca5b0));
+        assert_eq!(canvas(), hex(0x111419));
+        assert_eq!(panel(), hex(0x1f232a));
+        assert_eq!(bar(), hex(0x181c22));
+        assert_eq!(chrome(), hex(0x181c22));
+        assert_eq!(field(), hex(0x2b3038));
+        assert_eq!(hover(), hex(0x303f50));
+        assert_eq!(accent(), hex(0x116bd2));
+        assert_eq!(focus(), hex(0x66bdff));
+        assert_eq!(ready(), hex(0x5edbc0));
+        assert_eq!(rule(), hex(0x363d47));
         assert_eq!(flag(), hex(0xfc8181));
         assert_eq!(tape(), hex(0xf6ad55));
-        // Blue keeps its own surfaces; only Dark changed.
+        theme::set_interface_theme(InterfaceTheme::Dark);
+    }
+
+    #[test]
+    fn blue_preserves_original_navy_dark_palette() {
         theme::set_interface_theme(InterfaceTheme::Blue);
-        assert_eq!(chrome(), bar());
-        assert_eq!(accent(), hex(0x2b8ad6));
+        assert_eq!(theme::text_main(), hex(0xeef4fc));
+        assert_eq!(theme::muted(), hex(0xadbed1));
+        assert_eq!(input_bg(), hex(0x202f44));
+        assert_eq!(text(), hex(0xeef4fc));
+        assert_eq!(muted(), hex(0xadbed1));
+        assert_eq!(subtle(), hex(0x8fa5bc));
+        assert_eq!(canvas(), hex(0x0c1421));
+        assert_eq!(panel(), hex(0x162233));
+        assert_eq!(bar(), hex(0x111b2a));
+        assert_eq!(chrome(), hex(0x111b2a));
+        assert_eq!(field(), hex(0x202f44));
+        assert_eq!(hover(), hex(0x193b60));
+        assert_eq!(accent(), hex(0x116bd2));
+        assert_eq!(focus(), hex(0x66bdff));
+        assert_eq!(ready(), hex(0x5edbc0));
+        assert_eq!(rule(), hex(0x263a55));
+        assert_eq!(flag(), hex(0xfc8181));
+        assert_eq!(tape(), hex(0xf6ad55));
         theme::set_interface_theme(InterfaceTheme::Dark);
     }
 }

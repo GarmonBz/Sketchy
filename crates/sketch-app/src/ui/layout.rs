@@ -15,6 +15,13 @@ pub const PAGE_BAR_H: f32 = 44.0;
 pub const SLIDE_OVER_W: f32 = 280.0;
 pub const COMPACT_SHEET_H: f32 = 360.0;
 
+/// Wide desktop workspace metrics in logical pixels (Sketchie 0.5).
+pub const DOC_BAR_H: f32 = 56.0;
+pub const VIEW_ROW_H: f32 = 48.0;
+pub const STATUS_STRIP_H: f32 = 44.0;
+pub const DOCK_H: f32 = 78.0;
+pub const PINNED_INSERT_W: f32 = 408.0;
+
 /// Bounds shared by the tray, drawing controls, and their popovers. Side lanes
 /// are capped (and scroll if necessary), so labels cannot spill into the tray.
 pub const CHROME_INSET: f32 = SPACE_3;
@@ -51,12 +58,17 @@ impl DrawingChrome {
         let natural = tool_count as f32 * tile_w
             + tool_count.saturating_sub(1) as f32 * TRAY_GAP
             + TRAY_PAD * 2.0;
-        let controls_at_top = class != SizeClass::Wide
-            || density == Density::Touch
-            || available < natural + 2.0 * (CONTROL_LANE_W + CHROME_GAP);
+        // Wide has a dedicated full-width tool dock under the workspace, so
+        // controls never move between top and bottom depending on spare width.
+        let controls_at_top = class != SizeClass::Wide;
+        let tray_width = if class == SizeClass::Wide {
+            natural
+        } else {
+            natural.min(available)
+        };
         Self {
             controls_at_top,
-            tray_width: natural.min(available),
+            tray_width,
             tray_height: tile_h + TRAY_PAD * 2.0,
             // Leave a separate lane for North on the first top row.
             zoom_width: CONTROL_LANE_W.min((available - 76.0 - CHROME_GAP).max(1.0)),
@@ -84,10 +96,6 @@ impl DrawingChrome {
                 0.0
             }
     }
-
-    pub fn top_popover_offset(self, row: usize) -> f32 {
-        CHROME_INSET + row as f32 * (self.control_height + SPACE_1) + SPACE_2
-    }
 }
 
 /// Layout bucket selected on every window resize from logical window width.
@@ -113,9 +121,28 @@ impl SizeClass {
     }
 }
 
-/// Logical window rectangle occupied by the drawing canvas.
+/// True when the pinned Insert browser occupies the Wide right-panel slot.
+pub fn pinned_insert_active(app: &App) -> bool {
+    app.symbol_edit_session.is_none() && app.ui.drawer.is_some() && app.ui.drawer_pinned
+}
+
+/// Width of the Wide right-hand panel: pinned Insert, then Inspector, else 0.
+pub fn wide_right_panel_width(app: &App) -> f32 {
+    if app.symbol_edit_session.is_some() {
+        return 0.0;
+    }
+    if pinned_insert_active(app) {
+        PINNED_INSERT_W
+    } else if super::inspector::is_available(app) {
+        app.ui.density.inspector_w()
+    } else {
+        0.0
+    }
+}
+
+/// Logical window rectangle occupied by the drawing canvas widget.
 pub fn canvas_rect(app: &App) -> Rectangle {
-    canvas_rect_next(
+    canvas_rect_next_with_right(
         app.window_size.width,
         app.window_size.height,
         app.ui.density,
@@ -124,33 +151,31 @@ pub fn canvas_rect(app: &App) -> Rectangle {
         } else {
             app.ui.effective_ledger_width()
         },
-        super::inspector::is_available(app),
+        wide_right_panel_width(app),
         (app.ui.compact_bottom_open() && app.symbol_edit_session.is_none()) || app.touch_panel_open,
     )
 }
 
-/// Pure geometric helper for Next canvas bounds (also unit-tested directly).
-pub fn canvas_rect_next(
+/// Canvas widget with an explicit Wide right-panel width.
+pub fn canvas_rect_next_with_right(
     window_w: f32,
     window_h: f32,
     density: tokens::Density,
     ledger_w: f32,
-    inspector_visible: bool,
+    right_w: f32,
     compact_sheet_open: bool,
 ) -> Rectangle {
     let bar_h = density.bar_h();
     match SizeClass::of(window_w) {
         SizeClass::Wide => {
-            let x = ledger_w;
-            let y = bar_h;
-            let right = if inspector_visible {
-                density.inspector_w()
-            } else {
-                0.0
-            };
+            let x = ledger_w.clamp(0.0, window_w.max(0.0));
+            let y = DOC_BAR_H + VIEW_ROW_H;
+            let dock_top = (window_h - DOCK_H).max(y);
+            let bottom = (dock_top - STATUS_STRIP_H).max(y);
+            let right = right_w.clamp(0.0, (window_w - x).max(0.0));
             Rectangle::new(
                 iced::Point::new(x, y),
-                iced::Size::new((window_w - x - right).max(0.0), (window_h - y).max(0.0)),
+                iced::Size::new((window_w - x - right).max(0.0), (bottom - y).max(0.0)),
             )
         }
         SizeClass::Medium => {
@@ -176,6 +201,55 @@ pub fn canvas_rect_next(
     }
 }
 
+/// Pure geometric helper for Next canvas bounds (also unit-tested directly).
+#[allow(dead_code)]
+pub fn canvas_rect_next(
+    window_w: f32,
+    window_h: f32,
+    density: tokens::Density,
+    ledger_w: f32,
+    inspector_visible: bool,
+    compact_sheet_open: bool,
+) -> Rectangle {
+    let right = if inspector_visible {
+        density.inspector_w()
+    } else {
+        0.0
+    };
+    canvas_rect_next_with_right(
+        window_w,
+        window_h,
+        density,
+        ledger_w,
+        right,
+        compact_sheet_open,
+    )
+}
+
+/// Safe drawing area inside the canvas widget: rulers occupy the top and left
+/// strips only, so the inset is subtracted once from the origin and once from
+/// the usable width and height.
+#[allow(dead_code)]
+pub fn usable_drawing_rect(widget: Rectangle, rulers: bool) -> Rectangle {
+    let inset = if rulers {
+        crate::sketch_canvas::RULER_THICKNESS
+    } else {
+        0.0
+    };
+    Rectangle::new(
+        iced::Point::new(widget.x + inset, widget.y + inset),
+        iced::Size::new(
+            (widget.width - inset).max(0.0),
+            (widget.height - inset).max(0.0),
+        ),
+    )
+}
+
+#[allow(dead_code)]
+pub fn usable_drawing(app: &App) -> Rectangle {
+    usable_drawing_rect(canvas_rect(app), app.view.rulers)
+}
+
 /// Shared centre stack layering the canvas and floating drawing overlays (controls,
 /// length strip, tool tray, Pad, insert drawer) without shrinking canvas coordinates.
 pub fn drawing_stack<'a>(
@@ -188,24 +262,40 @@ pub fn drawing_stack<'a>(
         .into()
 }
 
-/// Wide layout (`>= 1100px`): single-row top bar over docked ledger + drawing + optional inspector.
+/// Wide layout (`>= 1100px`): document bar over workspace (ledger, view row,
+/// canvas + status strip, optional right panel) with a full-width tool dock.
+#[allow(clippy::too_many_arguments)]
 pub fn wide_layout<'a>(
     topbar: Element<'a, Message>,
     ledger: Element<'a, Message>,
     ledger_resize: Element<'a, Message>,
+    view_row: Element<'a, Message>,
     drawing: Element<'a, Message>,
-    inspector: Option<Element<'a, Message>>,
+    status_strip: Element<'a, Message>,
+    right_panel: Option<Element<'a, Message>>,
+    dock: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let mut middle = row![ledger, drawing]
+    // Canvas text must obey the same boundary as the grid and walls.
+    let drawing = container(drawing)
+        .clip(true)
         .width(Length::Fill)
         .height(Length::Fill);
-    if let Some(insp) = inspector {
-        middle = middle.push(insp);
+    let mut body = row![column![drawing, status_strip]
+        .width(Length::Fill)
+        .height(Length::Fill)]
+    .width(Length::Fill)
+    .height(Length::Fill);
+    if let Some(panel) = right_panel {
+        body = body.push(panel);
     }
-    let workspace = Stack::with_children([middle.into(), ledger_resize])
+    let main = column![view_row, body]
         .width(Length::Fill)
         .height(Length::Fill);
-    column![topbar, workspace]
+    let workspace_row = row![ledger, main].width(Length::Fill).height(Length::Fill);
+    let workspace = Stack::with_children([workspace_row.into(), ledger_resize])
+        .width(Length::Fill)
+        .height(Length::Fill);
+    column![topbar, workspace, dock]
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -315,22 +405,20 @@ mod tests {
         let tools = super::super::tray::TrayTool::ALL.len();
         let natural =
             tools as f32 * d.tray_button().0 + (tools - 1) as f32 * TRAY_GAP + TRAY_PAD * 2.0;
-        let threshold = natural + 2.0 * (CONTROL_LANE_W + CHROME_GAP + CHROME_INSET);
-        assert!(DrawingChrome::new(threshold - 1.0, SizeClass::Wide, d, tools).controls_at_top);
-        assert!(!DrawingChrome::new(threshold, SizeClass::Wide, d, tools).controls_at_top);
-        // Screenshot regression: 2048 physical pixels at 125% scaling with
-        // a 280px ledger leaves 1358 logical pixels, too narrow for 12 tools.
-        assert!(
-            DrawingChrome::new(2048.0 / 1.25 - 280.0, SizeClass::Wide, d, tools).controls_at_top
-        );
-        assert!(DrawingChrome::new(2400.0, SizeClass::Wide, Density::Touch, tools).controls_at_top);
-        let touch = DrawingChrome::new(980.0, SizeClass::Wide, Density::Touch, tools);
-        assert!(
-            touch.tray_clearance()
-                >= CHROME_INSET + touch.tray_height + touch.control_height + SPACE_2 + CHROME_GAP
-        );
-        // A future additional tool must also change the fit decision.
-        assert!(DrawingChrome::new(threshold, SizeClass::Wide, d, tools + 1).controls_at_top);
+        assert_eq!(natural, 800.0, "12 tools fit the 800 px Weide dock group");
+        // Wide always keeps its fixed view row and full-width dock: it never
+        // flips controls between top and bottom based on spare width.
+        for canvas_w in [300.0, 636.0, 1012.0, 1400.0] {
+            let chrome = DrawingChrome::new(canvas_w, SizeClass::Wide, d, tools);
+            assert!(!chrome.controls_at_top);
+            assert_eq!(chrome.tray_width, natural);
+        }
+        let touch = DrawingChrome::new(300.0, SizeClass::Wide, Density::Touch, tools);
+        assert!(!touch.controls_at_top);
+        assert_eq!(touch.tray_width, 872.0, "12 touch tools need 872 px");
+        // Medium and Compact keep their overlay-based layout.
+        assert!(DrawingChrome::new(800.0, SizeClass::Medium, d, tools).controls_at_top);
+        assert!(DrawingChrome::new(372.0, SizeClass::Compact, d, tools).controls_at_top);
     }
 
     #[test]
@@ -358,8 +446,8 @@ mod tests {
         assert_eq!(
             r_wide,
             Rectangle::new(
-                iced::Point::new(264.0, 44.0),
-                iced::Size::new(1136.0, 816.0)
+                iced::Point::new(264.0, 104.0),
+                iced::Size::new(1136.0, 634.0)
             )
         );
 
@@ -368,8 +456,8 @@ mod tests {
         assert_eq!(
             r_wide_resized,
             Rectangle::new(
-                iced::Point::new(340.0, 44.0),
-                iced::Size::new(1060.0, 816.0)
+                iced::Point::new(340.0, 104.0),
+                iced::Size::new(1060.0, 634.0)
             )
         );
 
@@ -383,7 +471,10 @@ mod tests {
         );
         assert_eq!(
             r_wide_insp,
-            Rectangle::new(iced::Point::new(264.0, 44.0), iced::Size::new(856.0, 816.0))
+            Rectangle::new(
+                iced::Point::new(264.0, 104.0),
+                iced::Size::new(856.0, 634.0)
+            )
         );
 
         let r_wide_touch = canvas_rect_next(
@@ -396,7 +487,10 @@ mod tests {
         );
         assert_eq!(
             r_wide_touch,
-            Rectangle::new(iced::Point::new(300.0, 56.0), iced::Size::new(980.0, 744.0))
+            Rectangle::new(
+                iced::Point::new(300.0, 104.0),
+                iced::Size::new(980.0, 574.0)
+            )
         );
 
         let r_med = canvas_rect_next(800.0, 1280.0, Density::Touch, 300.0, true, false);
@@ -416,5 +510,58 @@ mod tests {
             r_cmp_sheet,
             Rectangle::new(iced::Point::new(0.0, 100.0), iced::Size::new(372.0, 284.0))
         );
+    }
+
+    #[test]
+    fn sketchie_design_frames_match_widget_and_usable_drawing_rects() {
+        let cases = [
+            // (window_w, window_h, ledger_w, right_w, widget xywh, usable xywh)
+            (
+                1440.0,
+                900.0,
+                264.0,
+                0.0,
+                (264.0, 104.0, 1176.0, 674.0),
+                (286.0, 126.0, 1154.0, 652.0),
+            ),
+            (
+                1180.0,
+                768.0,
+                264.0,
+                280.0,
+                (264.0, 104.0, 636.0, 542.0),
+                (286.0, 126.0, 614.0, 520.0),
+            ),
+            (
+                1440.0,
+                900.0,
+                264.0,
+                408.0,
+                (264.0, 104.0, 768.0, 674.0),
+                (286.0, 126.0, 746.0, 652.0),
+            ),
+        ];
+        for (w, h, l, r, widget, usable) in cases {
+            let rect = canvas_rect_next_with_right(w, h, Density::Comfortable, l, r, false);
+            assert_eq!(
+                rect,
+                Rectangle::new(
+                    iced::Point::new(widget.0, widget.1),
+                    iced::Size::new(widget.2, widget.3)
+                )
+            );
+            let safe = usable_drawing_rect(rect, true);
+            assert_eq!(
+                safe,
+                Rectangle::new(
+                    iced::Point::new(usable.0, usable.1),
+                    iced::Size::new(usable.2, usable.3)
+                )
+            );
+            // Ruler inset is subtracted once from the origin and once from
+            // the usable size, never twice from the size.
+            assert_eq!(safe.x + safe.width, rect.x + rect.width);
+            assert_eq!(safe.y + safe.height, rect.y + rect.height);
+        }
     }
 }

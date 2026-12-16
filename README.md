@@ -1,4 +1,6 @@
-# Sketch Rust
+# Sketchy
+
+[What changed in 0.5.0](docs/RELEASE_0.5.0.md)
 
 A cross-platform floor-plan sketching program for appraisers: draw walls to scale,
 define areas, and get living-area and building-area calculations.
@@ -11,17 +13,17 @@ Runs on **Windows**, **macOS** (Apple Silicon), **Android**, and the
 **[web](https://garmonbz.github.io/Sketch-Rust)**. Windows is the primary desktop
 build. macOS packaging: [docs/MACOS.md](docs/MACOS.md).
 
-![Sketch Rust with the Fallingwater demo: first floor, terraces, entry loggia and bridge over Bear Run, with the Areas list and its totals on the left](docs/images/sketch-rust.png)
+![Sketchy with the Fallingwater demo: first floor, terraces, entry loggia and bridge over Bear Run, with the Areas list and its totals on the left](docs/images/sketch-rust.png)
 
 ## Getting Started
 
-**Watch: Install Sketch Rust and Draw Your First Floor Plan (3:26)**
+**Watch: Install Sketchy and Draw Your First Floor Plan (3:26)**
 
 
 https://github.com/user-attachments/assets/5767feaf-b999-4956-9af4-920c3b21f0ee
 
 
-[Download Sketch Rust for Windows](https://github.com/GarmonBz/Sketch-Rust/releases)
+[Download Sketchy for Windows](https://github.com/GarmonBz/Sketch-Rust/releases)
 
 ## Install
 
@@ -32,7 +34,7 @@ https://github.com/user-attachments/assets/5767feaf-b999-4956-9af4-920c3b21f0ee
 |---|---|---|
 | **Windows** | `SketchRust-<version>-x64.msi` (or `SketchRust-x64.msi`) | Run the `.msi` installer (64-bit Windows 10/11) |
 | **Windows** | `SketchRust-<version>-*-windows-x64.zip` (or `SketchRust-windows-x64.zip`) | Unzip and run `sketch-app.exe` |
-| **macOS** | `SketchRust-<version>-macos-arm64.dmg` (or `SketchRust-macos-arm64.dmg`) | Open the `.dmg` and drag **Sketch Rust** to Applications (Apple Silicon). |
+| **macOS** | `SketchRust-<version>-macos-arm64.dmg` (or `SketchRust-macos-arm64.dmg`) | Open the `.dmg` and drag **Sketchy** to Applications (Apple Silicon). |
 | **Android** | `Mobile-Sketch-<version>-release.apk` | Install the `.apk` on the device |
 
 Release CI publishes preview builds as GitHub prereleases with both versioned filenames and stable aliases (`SketchRust-x64.msi`, `SketchRust-windows-x64.zip`, and `SketchRust-macos-arm64.dmg`). Use the [Releases](https://github.com/GarmonBz/Sketch-Rust/releases) page to grab the newest build; once a release is promoted from prerelease to final, the stable aliases are also served under `/releases/latest/download/<filename>`.
@@ -59,20 +61,21 @@ for what carries across and how far it has been tested.
 
 ### Appraise-It Pro reports
 
-On Windows, open a saved, editable report in Appraise-It Pro. In Sketch Rust,
-choose **Help > Appraise-It Reports > Check open report**, select the report
-in SFREP's session picker, then choose **Preview sketch** and **Send sketch images**.
-Sketch Rust adds each nonblank page to **Additional Sketch(es)** in UAD 3.6
-reports or to a new **Sketch** addendum in legacy reports that support them.
-You can also send living-unit area totals for an eligible UAD 3.6 report.
-Enter legacy area totals directly in Appraise-It Pro. Review the result
-and save the report there.
+On Windows, open a saved, editable report in Appraise-It Pro. In Sketchy,
+choose **Review report** in the top bar (or **Help > Appraise-It Reports**),
+then **Check open report**, select the report in SFREP's session picker, and
+choose **Preview sketch**. For an eligible UAD 3.6 report, **Include area
+totals** starts checked and shows the proposal before you click **Send sketch
+and area totals**; clear it to send **Send sketch images** instead. Sketchy
+adds each nonblank page to **Additional Sketch(es)** in UAD 3.6 reports or to a
+new **Sketch** addendum in legacy reports that support them. Review the result
+and save the report in Appraise-It Pro. Enter legacy area totals directly there.
 
-Keep the editable sketch in Sketchie or SKX. Use **File > Export as PNG** or
+Keep the editable sketch in Sketchy or SKX. Use **File > Export as PNG** or
 **File > Export as PDF** for a report attachment where your form supports it,
 and enter the area totals in Appraise-It Pro. Legacy AXF sketches open here
 as a converted copy (areas, arc walls and labels; see
-[docs/AXF_IMPORT.md](docs/AXF_IMPORT.md)); Sketch Rust does not write AXF, so
+[docs/AXF_IMPORT.md](docs/AXF_IMPORT.md)); Sketchy does not write AXF, so
 use the licensed Apex application for AXF workfiles you need to keep editing
 there.
 
@@ -122,7 +125,7 @@ Humans and AI agents welcome. Please:
 
 ## License
 
-Sketch Rust uses the [Sketch Rust Free Use License](LICENSE). Anyone may use,
+Sketchy uses the [Sketch Rust Free Use License](LICENSE). Anyone may use,
 modify, and share the program for free, including using it for paid appraisals
 and charging for the resulting sketches and reports. Selling or otherwise
 monetizing the program or modified versions is prohibited.

@@ -53,13 +53,13 @@ objc2-pdf-kit = { version = "0.3", features = ["PDFDocument", "PDFPage", "objc2-
 tempfile = "3"
 
 [package.metadata.bundle]
-name = "Sketch Rust"
+name = "Sketchy"
 identifier = "com.propertyhackers.sketchrust"
 icon = ["../../assets/macos/AppIcon.icns"]
 category = "public.app-category.graphics-design"
 short_description = "Floor-plan sketching for appraisers"
 long_description = """
-Sketch Rust is a native floor-plan sketching program for appraisers.
+Sketchy is a native floor-plan sketching program for appraisers.
 """
 
 # Appended into Info.plist by cargo-bundle (Bluetooth DISTO via btleplug/CoreBluetooth).

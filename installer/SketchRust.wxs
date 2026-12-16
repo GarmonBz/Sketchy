@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Sketch Rust installer (WiX Toolset 5, the same toolchain the ArtCraft
+  Sketchy installer (WiX Toolset 5, the same toolchain the ArtCraft
   Launcher's MSI is built with). Built by tools\installer.ps1, which also
   writes Files.wxs (the staged package, one component per file) and the
   dialog bitmaps and licence text this file refers to.
@@ -16,7 +16,7 @@
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
-  <Package Name="Sketch Rust"
+  <Package Name="Sketchy"
            Manufacturer="Sketch Rust"
            Version="$(Version)"
            UpgradeCode="6B1F2D54-3A0E-4C7B-9E58-2F4D7A91C3E6"
@@ -24,10 +24,10 @@
            Language="1033"
            InstallerVersion="500">
 
-    <SummaryInformation Description="Sketch Rust: native floor-plan sketching for appraisers" />
+    <SummaryInformation Description="Sketchy: native floor-plan sketching for appraisers" />
 
     <!-- A newer build replaces an older one in place; going back is refused. -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Sketch Rust is already installed. Remove it from Settings > Apps first if you want to go back." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Sketchy is already installed. Remove it from Settings > Apps first if you want to go back." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!-- The app icon: Settings > Apps, both shortcuts and the installer's own windows. -->
@@ -50,13 +50,13 @@
       the feature tree. Desktop shortcut: on by default, untick it in the
       feature tree or pass ADDLOCAL=Main on the command line.
     -->
-    <Feature Id="Main" Title="Sketch Rust" Description="The program, its symbol library and documentation."
+    <Feature Id="Main" Title="Sketchy" Description="The program, its symbol library and documentation."
              Level="1" AllowAbsent="no" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="StartMenuShortcutComponent" />
       <ComponentRef Id="CleanupComponent" />
       <ComponentRef Id="FileAssociationsComponent" />
-      <Feature Id="DesktopShortcut" Title="Desktop shortcut" Description="Put a Sketch Rust shortcut on the desktop."
+      <Feature Id="DesktopShortcut" Title="Desktop shortcut" Description="Put a Sketchy shortcut on the desktop."
                Level="1" AllowAdvertise="no">
         <ComponentRef Id="DesktopShortcutComponent" />
       </Feature>
@@ -64,14 +64,14 @@
 
     <!-- Shortcuts. A per-user component needs a registry value as its key path. -->
     <Component Id="StartMenuShortcutComponent" Directory="ProgramMenuFolder">
-      <Shortcut Id="StartMenuShortcut" Name="Sketch Rust" Description="Sketch Rust"
+      <Shortcut Id="StartMenuShortcut" Name="Sketchy" Description="Sketchy"
                 Target="[INSTALLFOLDER]sketch-app.exe" WorkingDirectory="INSTALLFOLDER"
                 Icon="SketchRust.ico" />
       <RegistryValue Root="HKCU" Key="Software\SketchRust" Name="StartMenuShortcut"
                      Type="integer" Value="1" KeyPath="yes" />
     </Component>
     <Component Id="DesktopShortcutComponent" Directory="DesktopFolder">
-      <Shortcut Id="DesktopShortcut" Name="Sketch Rust" Description="Sketch Rust"
+      <Shortcut Id="DesktopShortcut" Name="Sketchy" Description="Sketchy"
                 Target="[INSTALLFOLDER]sketch-app.exe" WorkingDirectory="INSTALLFOLDER"
                 Icon="SketchRust.ico" />
       <RegistryValue Root="HKCU" Key="Software\SketchRust" Name="DesktopShortcut"
@@ -87,34 +87,34 @@
 
     <!--
       File types, per user (HKCU\Software\Classes), removed on uninstall.
-      .sketchie and .skx open in Sketch Rust on a double click. Windows matches
+      .sketchie and .skx open in Sketchy on a double click. Windows matches
       only the last extension, so *.sketchie.json is a .json file to Explorer:
-      Sketch Rust is listed under Open with for .json rather than taking over
+      Sketchy is listed under Open with for .json rather than taking over
       every JSON file.
     -->
     <Component Id="FileAssociationsComponent" Directory="INSTALLFOLDER">
       <RegistryValue Root="HKCU" Key="Software\SketchRust" Name="FileAssociations"
                      Type="integer" Value="1" KeyPath="yes" />
 
-      <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Sketchie" Type="string" Value="Sketchie sketch" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Sketchie" Type="string" Value="Sketchy sketch" />
       <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Sketchie\DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]sketch-app.exe&quot;,0" />
       <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Sketchie\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]sketch-app.exe&quot; &quot;%1&quot;" />
       <RegistryValue Root="HKCU" Key="Software\Classes\.sketchie" Type="string" Value="SketchRust.Sketchie" />
       <RegistryValue Root="HKCU" Key="Software\Classes\.sketchie\OpenWithProgids" Name="SketchRust.Sketchie" Type="string" Value="" />
 
-      <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Skx" Type="string" Value="Sketch Rust sketch" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Skx" Type="string" Value="Sketchy sketch" />
       <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Skx\DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]sketch-app.exe&quot;,0" />
       <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.Skx\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]sketch-app.exe&quot; &quot;%1&quot;" />
       <RegistryValue Root="HKCU" Key="Software\Classes\.skx" Type="string" Value="SketchRust.Skx" />
       <RegistryValue Root="HKCU" Key="Software\Classes\.skx\OpenWithProgids" Name="SketchRust.Skx" Type="string" Value="" />
 
-      <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.SketchieJson" Type="string" Value="Sketchie sketch (JSON)" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.SketchieJson" Type="string" Value="Sketchy sketch (JSON)" />
       <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.SketchieJson\DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]sketch-app.exe&quot;,0" />
       <RegistryValue Root="HKCU" Key="Software\Classes\SketchRust.SketchieJson\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]sketch-app.exe&quot; &quot;%1&quot;" />
       <RegistryValue Root="HKCU" Key="Software\Classes\.json\OpenWithProgids" Name="SketchRust.SketchieJson" Type="string" Value="" />
 
       <!-- Open with: the app's own name and the types it takes. -->
-      <RegistryValue Root="HKCU" Key="Software\Classes\Applications\sketch-app.exe" Name="FriendlyAppName" Type="string" Value="Sketch Rust" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\Applications\sketch-app.exe" Name="FriendlyAppName" Type="string" Value="Sketchy" />
       <RegistryValue Root="HKCU" Key="Software\Classes\Applications\sketch-app.exe\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]sketch-app.exe&quot; &quot;%1&quot;" />
       <RegistryValue Root="HKCU" Key="Software\Classes\Applications\sketch-app.exe\SupportedTypes" Name=".sketchie" Type="string" Value="" />
       <RegistryValue Root="HKCU" Key="Software\Classes\Applications\sketch-app.exe\SupportedTypes" Name=".skx" Type="string" Value="" />
@@ -127,8 +127,8 @@
     <WixVariable Id="WixUIBannerBmp" Value="$(BannerBmp)" />
     <WixVariable Id="WixUIDialogBmp" Value="$(DialogBmp)" />
 
-    <!-- "Launch Sketch Rust" on the finish page. -->
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Sketch Rust" />
+    <!-- "Launch Sketchy" on the finish page. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Sketchy" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WixShellExecTarget" Value="[#F_sketch_app_exe]" />
     <CustomAction Id="LaunchSketchRust" DllEntry="WixShellExec" Impersonate="yes"

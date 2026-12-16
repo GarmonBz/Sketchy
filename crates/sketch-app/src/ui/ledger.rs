@@ -21,8 +21,8 @@ use crate::ui::fonts::{BARLOW, BARLOW_MEDIUM, BARLOW_SEMIBOLD, BSC_MEDIUM, BSC_S
 use crate::ui::kit::{self, MenuEntry};
 use crate::ui::layout::SizeClass;
 use crate::ui::tokens::{
-    self, Density, NUM_24, NUM_32, RADIUS_CONTROL, RADIUS_DIALOG, SPACE_1, SPACE_2, SPACE_3,
-    TEXT_11, TEXT_12, TEXT_13, TEXT_14,
+    self, Density, NUM_24, RADIUS_CONTROL, RADIUS_DIALOG, SPACE_1, SPACE_2, SPACE_3, TEXT_11,
+    TEXT_12, TEXT_13, TEXT_14,
 };
 use crate::ui::Msg as UiMsg;
 use crate::view_state::DimensionPlacement;
@@ -195,12 +195,29 @@ fn panel_header<'a>(
             on_press: Some(Message::Ui(UiMsg::SetLedgerView(LedgerView::Types))),
         },
     ];
-    let _ = class;
-
-    column![title_row, kit::segmented(segments, d)]
-        .spacing(SPACE_2)
-        .width(Length::Fill)
-        .into()
+    let page_name = app.pages.page_name(app.pages.current);
+    let mut header = column![title_row, kit::segmented(segments, d)];
+    if active_view == LedgerView::Drawn && class == SizeClass::Wide {
+        header = header.push(
+            row![
+                container(
+                    text(page_name.to_uppercase())
+                        .font(BSC_SEMIBOLD)
+                        .size(TEXT_11)
+                        .color(tokens::muted())
+                        .wrapping(Wrapping::None)
+                )
+                .clip(true)
+                .width(Length::Fill),
+                text("NET AREA / SF")
+                    .font(BSC_SEMIBOLD)
+                    .size(TEXT_11)
+                    .color(tokens::muted())
+            ]
+            .spacing(SPACE_1),
+        );
+    }
+    header.spacing(SPACE_2).width(Length::Fill).into()
 }
 
 /// Floating `"..."` overflow menu for the Ledger.
@@ -254,12 +271,11 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
         },
     ];
     let card = kit::popover(kit::menu(entries, 240.0, d), RADIUS_DIALOG);
-    let top_pad = d.bar_h()
-        + if matches!(class, SizeClass::Wide) {
-            SPACE_3 * 2.0 + 24.0
-        } else {
-            crate::ui::layout::PAGE_BAR_H + SPACE_3 * 2.0 + 24.0
-        };
+    let top_pad = if matches!(class, SizeClass::Wide) {
+        crate::ui::layout::DOC_BAR_H + SPACE_3 * 2.0 + 24.0
+    } else {
+        d.bar_h() + crate::ui::layout::PAGE_BAR_H + SPACE_3 * 2.0 + 24.0
+    };
     let left_pad = match class {
         SizeClass::Wide => (app.ui.effective_ledger_width() - 252.0).max(SPACE_3),
         SizeClass::Medium | SizeClass::Compact => SPACE_3,
@@ -332,8 +348,9 @@ enum RowKind {
     Area {
         poly: i64,
         name: String,
-        /// "CODE · 412.0 sf", on a second line so a long name has room.
+        /// Classification and net area occupy independent columns.
         detail: String,
+        net: f64,
         swatch: Color,
         flagged: bool,
     },
@@ -419,7 +436,8 @@ fn drawn_view<'a>(app: &'a App, model: &calcs::Calcs, d: Density) -> Element<'a,
                 let kind = RowKind::Area {
                     poly,
                     name: a.name.clone(),
-                    detail: format!("{shown} · {:.1} sf", a.net_area),
+                    detail: shown.to_owned(),
+                    net: a.net_area,
                     swatch: area_color(&app.area_codes, &code),
                     flagged,
                 };
@@ -612,8 +630,8 @@ fn group_toggle_row<'a>(
 
 fn swatch_box<'a>(swatch: Color) -> Element<'a, Message> {
     container(Space::new())
-        .width(Length::Fixed(12.0))
-        .height(Length::Fixed(12.0))
+        .width(Length::Fixed(4.0))
+        .height(Length::Fixed(32.0))
         .style(move |_| container::Style {
             background: Some(Background::Color(swatch)),
             border: Border {
@@ -647,11 +665,11 @@ fn loose_area_row<'a>(
                 } else {
                     tokens::text()
                 }),
-            text(format!(
-                "{} · {:.1} sf",
-                if flagged { "Needs a type" } else { code },
-                area.net_area
-            ))
+            text(if flagged {
+                "Needs a type".to_owned()
+            } else {
+                code.to_owned()
+            })
             .font(BSC_MEDIUM)
             .size(TEXT_11)
             .color(if flagged {
@@ -662,6 +680,10 @@ fn loose_area_row<'a>(
         ]
         .spacing(1)
         .width(Length::Fill),
+        text(crate::format::Units::default().area(area.net_area))
+            .font(BSC_SEMIBOLD)
+            .size(TEXT_14)
+            .color(tokens::text()),
     ]
     .spacing(SPACE_2)
     .align_y(Alignment::Center);
@@ -701,9 +723,9 @@ fn loose_area_row<'a>(
 
 fn area_row_h(d: Density) -> f32 {
     if matches!(d, Density::Touch) {
-        56.0
+        68.0
     } else {
-        48.0
+        52.0
     }
 }
 
@@ -770,6 +792,10 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
         .filter(|(target, _)| target == id)
         .map(|(_, buf)| buf.clone());
 
+    let net = match &kind {
+        RowKind::Area { net, .. } => Some(*net),
+        _ => None,
+    };
     let touch = matches!(d, Density::Touch);
     let row_h: f32 = match kind {
         RowKind::Area { .. } => area_row_h(d),
@@ -832,6 +858,7 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
                 name,
                 detail,
                 flagged,
+                swatch,
                 ..
             } => column![
                 text(name)
@@ -840,13 +867,13 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
                     .wrapping(Wrapping::None)
                     .color(if flagged { tokens::flag() } else { fg }),
                 text(detail)
-                    .font(BSC_MEDIUM)
+                    .font(BSC_SEMIBOLD)
                     .size(TEXT_11)
                     .wrapping(Wrapping::None)
                     .color(if flagged {
                         tokens::flag()
                     } else {
-                        tokens::muted()
+                        crate::theme::over(swatch, 0.38, tokens::text())
                     }),
             ]
             .spacing(1)
@@ -943,17 +970,33 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
     .on_release(Message::LayerDrop(id.to_owned(), DragPos::Inside))
     .interaction(mouse::Interaction::Grab);
 
-    let row_body = row![grip, head, lead, strip, tools]
-        .spacing(4)
-        .padding(Padding {
-            left: 2.0 + r.depth as f32 * 14.0,
-            right: 4.0,
-            top: 0.0,
-            bottom: 0.0,
-        })
-        .align_y(Alignment::Center)
-        .width(Length::Fill)
-        .height(Length::Fixed(row_h));
+    // Stack the three actions under the net value. The full row still
+    // exposes its original press, drag and drop targets.
+    let row_body = if let Some(net) = net {
+        let value = container(
+            text(crate::format::Units::default().area(net))
+                .font(BSC_SEMIBOLD)
+                .size(TEXT_14)
+                .color(fg),
+        )
+        .width(Length::Fixed(3.0 * d.min_target()))
+        .align_x(Alignment::End)
+        .padding([0, 4]);
+        let actions = column![value, tools].align_x(Alignment::End);
+        row![grip, lead, strip, actions]
+    } else {
+        row![grip, head, lead, strip, tools]
+    }
+    .spacing(4)
+    .padding(Padding {
+        left: 2.0 + r.depth as f32 * 14.0,
+        right: 4.0,
+        top: 0.0,
+        bottom: 0.0,
+    })
+    .align_y(Alignment::Center)
+    .width(Length::Fill)
+    .height(Length::Fixed(row_h));
 
     let inside = drop_mark == Some(DragPos::Inside);
     let frame = container(row_body)
@@ -1548,13 +1591,17 @@ fn totals_foot<'a>(
         .as_ref()
         .map(|r| (r.totals.total_all_areas - r.totals.total_gla).max(0.0))
         .unwrap_or(0.0);
+    let page_name = app.pages.page_name(app.pages.current);
+    let gla_heading = format!("Gross living area · {page_name}");
+    let outside_line = crate::format::Units::default().area(non_living);
+    let needs_type = calcs_model.und_count > 0;
 
     if matches!(class, SizeClass::Compact) {
         return column![
             kit::divider(),
             row![
                 column![
-                    text("Gross living area")
+                    text(gla_heading)
                         .font(BARLOW_MEDIUM)
                         .size(TEXT_11)
                         .color(tokens::muted()),
@@ -1562,6 +1609,10 @@ fn totals_foot<'a>(
                         .font(BSC_SEMIBOLD)
                         .size(NUM_24)
                         .color(tokens::text()),
+                    text(format!("Outside GLA {outside_line}"))
+                        .font(BSC_MEDIUM)
+                        .size(TEXT_11)
+                        .color(tokens::muted()),
                 ]
                 .width(Length::Fill),
                 kit::text_button("Show the math", Some(Message::OpenBreakdown), d),
@@ -1575,30 +1626,46 @@ fn totals_foot<'a>(
         .into();
     }
 
-    let mut stats = column![
-        detail_line("Building area", format!("{:.1} sf", totals.gba), false),
-        detail_line("Not counted", format!("{:.1} sf", non_living), false),
-    ]
-    .spacing(2)
-    .width(Length::Fill);
-    if calcs_model.und_count > 0 {
-        stats = stats.push(detail_line(
-            "Needs a type",
-            format!("{}", calcs_model.und_count),
-            true,
-        ));
+    let mut stats = column![detail_line("Outside GLA", outside_line, false)]
+        .spacing(2)
+        .width(Length::Fill);
+    if needs_type {
+        stats = stats
+            .push(detail_line(
+                "Needs a type",
+                format!("{}", calcs_model.und_count),
+                true,
+            ))
+            .push(kit::text_button(
+                "Find unresolved outline",
+                Some(Message::AreaWorkflow(WorkflowMsg::FindUndefined)),
+                d,
+            ));
     }
 
     column![
         kit::divider(),
-        text("Gross living area")
-            .font(BARLOW_MEDIUM)
-            .size(TEXT_11)
-            .color(tokens::muted()),
-        text(format!("{:.1} sf", totals.total_gla))
-            .font(BSC_SEMIBOLD)
-            .size(NUM_32)
-            .color(tokens::text()),
+        container(
+            text(format!("{} TOTALS", page_name.to_uppercase()))
+                .font(BSC_SEMIBOLD)
+                .size(TEXT_11)
+                .color(tokens::muted())
+                .wrapping(Wrapping::None)
+        )
+        .width(Length::Fill)
+        .clip(true),
+        row![
+            text("GLA")
+                .font(BARLOW_SEMIBOLD)
+                .size(TEXT_14)
+                .color(tokens::text())
+                .width(Length::Fill),
+            text(crate::format::Units::default().area(totals.total_gla))
+                .font(BSC_SEMIBOLD)
+                .size(NUM_24)
+                .color(tokens::link())
+        ]
+        .align_y(Alignment::Center),
         stats,
         button(
             container(

@@ -195,7 +195,7 @@ fn strip_zeroes(text: &str) -> String {
 }
 
 /// `whole.replace(/\B(?=(\d{3})+$)/g, ',')` — thousands separators.
-fn group_thousands(whole: &str) -> String {
+pub(crate) fn group_thousands(whole: &str) -> String {
     let (sign, digits) = match whole.strip_prefix('-') {
         Some(rest) => ("-", rest),
         None => ("", whole),

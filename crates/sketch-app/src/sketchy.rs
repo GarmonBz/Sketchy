@@ -22,7 +22,7 @@ pub mod store {
     }
 
     pub fn read(_path: &Path) -> super::Result<serde_json::Value> {
-        Err("Sketchie SQLite stores are not supported in the web build.".into())
+        Err("Sketchy SQLite stores are not supported in the web build.".into())
     }
 
     pub(super) fn content_hash(document: &serde_json::Value) -> super::Result<String> {
@@ -42,7 +42,7 @@ pub mod store {
         _bytes: &[u8],
         _previous_head: Option<(&str, &str)>,
     ) -> super::Result<()> {
-        Err("Sketchie SQLite stores are not supported in the web build.".into())
+        Err("Sketchy SQLite stores are not supported in the web build.".into())
     }
 }
 pub use save::{prepare_save, Backing, PageKey};
@@ -56,7 +56,8 @@ fn bulge_sign(version: &str) -> Result<f64> {
     match version {
         CURRENT_VERSION => Ok(-1.0),
         _ => Err(format!(
-            "unsupported Sketchie version {version}; Sketch Rust opens Sketchie {CURRENT_VERSION}"
+            "unsupported Sketchie version {version}; {} opens Sketchie {CURRENT_VERSION}",
+            crate::identity::NAME
         )),
     }
 }

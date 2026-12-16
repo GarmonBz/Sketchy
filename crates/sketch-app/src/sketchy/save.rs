@@ -481,7 +481,7 @@ fn revise(source: &mut Value, fork: bool) {
     }
     source["revision"] = json!({"id": new_id(), "parents": if fork { None } else { parent }.into_iter().collect::<Vec<_>>(),
         "sequence": sequence, "created_at": crate::iso_now(), "status": "draft",
-        "generator": {"name": "Sketch Rust", "version": env!("CARGO_PKG_VERSION")}});
+        "generator": {"name": crate::identity::NAME, "version": crate::identity::VERSION}});
 }
 
 fn frame_for(default: Frame, structure: &Value) -> Frame {

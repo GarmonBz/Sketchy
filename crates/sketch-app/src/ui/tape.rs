@@ -12,7 +12,7 @@ use iced::{
     Renderer, Theme,
 };
 
-use crate::ui::fonts::{BARLOW, BARLOW_MEDIUM, BARLOW_SEMIBOLD, BSC_SEMIBOLD};
+use crate::ui::fonts::{BARLOW_MEDIUM, BARLOW_SEMIBOLD, BSC_SEMIBOLD};
 use crate::ui::layout::{self, SizeClass};
 use crate::ui::tokens::{
     self, Density, NUM_24, RADIUS_CONTROL, RADIUS_TILE, SPACE_1, SPACE_2, TEXT_11, TEXT_12, TEXT_13,
@@ -21,8 +21,8 @@ use crate::ui::Msg as UiMsg;
 use crate::view_state::{Mode, World};
 use crate::{App, Message};
 
-const DRAW_CARD_W: f32 = 248.0;
-const DRAW_CARD_H: f32 = 74.0;
+const DRAW_CARD_W: f32 = 172.0;
+const DRAW_CARD_H: f32 = 46.0;
 const MEASURE_CARD_W: f32 = 310.0;
 const MEASURE_CARD_H: f32 = 104.0;
 
@@ -37,6 +37,14 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
 
     let d = app.ui.density;
     let is_measure = app.view.mode == Mode::Measure;
+    // Keep the canvas clear until the first point or typed dimension.
+    if !is_measure
+        && SizeClass::of(app.window_size.width) == SizeClass::Wide
+        && !app.drawing.hud.down
+        && app.drawing.buffer.is_empty()
+    {
+        return None;
+    }
     let card_w = if is_measure {
         MEASURE_CARD_W
     } else {
@@ -95,21 +103,34 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
     )
 }
 
+/// Contextual guidance shown in the status strip while drawing walls.
+pub fn guidance(app: &App) -> String {
+    match app.view.mode {
+        Mode::DrawExterior | Mode::DrawInterior => {
+            if !app.drawing.buffer.is_empty() {
+                "Arrow keys set direction · Enter commits · Esc ends".to_owned()
+            } else if app.drawing.hud.down {
+                "Type a length, then Enter · Close outline or Esc ends".to_owned()
+            } else {
+                "Click a start point or type a length · Esc ends".to_owned()
+            }
+        }
+        Mode::Measure => "Click to chain legs · Finish ends · Close closes · Esc ends".to_owned(),
+        Mode::ChainDim => "Click a wall to dimension its full run · Esc exits".to_owned(),
+        Mode::PlaceSymbol => "Click to place symbols · Esc ends placement".to_owned(),
+        Mode::Pan => "Drag to pan · Space pans in any tool".to_owned(),
+        Mode::ZoomFence => "Drag a rectangle to zoom · Esc cancels".to_owned(),
+        Mode::Erase => "Click or drag across items to erase · Ctrl+Z undoes".to_owned(),
+        _ => "Ready".to_owned(),
+    }
+}
+
 fn wall_body<'a>(app: &'a App) -> Element<'a, Message> {
     let ink = tokens::tape_ink();
-    let muted_ink = Color { a: 0.72, ..ink };
     let pen_label = if app.drawing.hud.down {
         "pen down"
     } else {
         "pen up"
-    };
-
-    let hint = if !app.drawing.buffer.is_empty() {
-        "Arrow key sets direction · Enter commits"
-    } else if app.drawing.hud.down {
-        "Type length + arrow key · Enter finishes"
-    } else {
-        "Tap canvas or type length to start"
     };
 
     let pen_pill = container(
@@ -144,10 +165,7 @@ fn wall_body<'a>(app: &'a App) -> Element<'a, Message> {
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    column![top, text(hint).font(BARLOW).size(TEXT_11).color(muted_ink),]
-        .spacing(2)
-        .width(Length::Fill)
-        .into()
+    column![top].spacing(2).width(Length::Fill).into()
 }
 
 fn measure_body<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
@@ -279,20 +297,16 @@ fn strip_position(app: &App, card_w: f32, card_h: f32) -> (f32, f32) {
     let ch = rect.height.max(card_h + 24.0);
 
     let sc = SizeClass::of(app.window_size.width);
+    let ruler_inset = if app.view.rulers { 22.0 } else { 0.0 };
     let top_safe = match sc {
-        SizeClass::Compact => 92.0,
-        SizeClass::Medium => 54.0,
-        SizeClass::Wide => {
-            if matches!(app.ui.density, Density::Touch) || rect.width < 1240.0 {
-                54.0
-            } else {
-                16.0
-            }
-        }
+        SizeClass::Compact => 92.0 + ruler_inset,
+        SizeClass::Medium => 54.0 + ruler_inset,
+        SizeClass::Wide => 12.0 + ruler_inset,
     };
     let bottom_safe = match sc {
         SizeClass::Compact => 12.0,
-        SizeClass::Medium | SizeClass::Wide => app.ui.density.tray_button().1 + 36.0,
+        SizeClass::Wide => 12.0,
+        SizeClass::Medium => app.ui.density.tray_button().1 + 36.0,
     };
 
     let anchor_world = if app.view.mode == Mode::Measure {

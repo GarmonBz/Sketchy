@@ -11,7 +11,7 @@ use crate::statusbar::StatusMsg;
 use crate::theme::over;
 use crate::ui::fonts::{BARLOW, BARLOW_MEDIUM, BARLOW_SEMIBOLD, BSC_MEDIUM};
 use crate::ui::kit::{self, MenuEntry};
-use crate::ui::layout::{SizeClass, PAGE_BAR_H};
+use crate::ui::layout::{SizeClass, DOC_BAR_H, PAGE_BAR_H};
 use crate::ui::tokens::{
     self, Density, RADIUS_CONTROL, RADIUS_DIALOG, SPACE_1, SPACE_2, SPACE_3, TEXT_11, TEXT_12,
     TEXT_14,
@@ -37,7 +37,11 @@ pub fn undo_history_anchor(app: &App) -> (f32, f32) {
     let class = SizeClass::of(app.window_size.width);
     let d = app.ui.density;
     let w = app.window_size.width;
-    let bar_h = d.bar_h();
+    let bar_h = if class == SizeClass::Wide {
+        DOC_BAR_H
+    } else {
+        d.bar_h()
+    };
     let (x, y) = match class {
         SizeClass::Wide => {
             // Right cluster sits at the right edge; Undo is left of Search + Primary + Window controls.
@@ -192,9 +196,14 @@ pub fn top_bar<'a>(
         }
     };
 
+    let bar_h = if matches!(class, SizeClass::Wide) {
+        DOC_BAR_H
+    } else {
+        d.bar_h()
+    };
     let drag_bar = mouse_area(
         container(content)
-            .height(Length::Fixed(d.bar_h()))
+            .height(Length::Fixed(bar_h))
             .padding([0.0, if compact { SPACE_2 } else { SPACE_3 }])
             .align_y(Alignment::Center)
             .width(Length::Fill),
@@ -204,7 +213,7 @@ pub fn top_bar<'a>(
 
     container(drag_bar)
         .width(Length::Fill)
-        .height(Length::Fixed(d.bar_h()))
+        .height(Length::Fixed(bar_h))
         .style(|_| container::Style {
             background: Some(Background::Color(tokens::chrome())),
             border: Border {
@@ -379,7 +388,7 @@ fn doc_title_button<'a>(app: &'a App, class: SizeClass) -> Element<'a, Message> 
 
     kit::tooltip(
         btn,
-        "Click to rename document",
+        format!("{label_text}\nClick to rename document"),
         iced::widget::tooltip::Position::Bottom,
     )
 }
@@ -736,14 +745,14 @@ fn primary_actions<'a>(app: &'a App, class: SizeClass, d: Density) -> Vec<Elemen
                     },
                     app.ui.export_menu,
                     Some(if cfg!(windows) && !app.ui.prefer_export_primary {
-                        Message::Guide(guide::GuideMsg::Open(guide::INTEGRATION_TOPIC))
+                        Message::Guide(guide::GuideMsg::OpenReview)
                     } else {
                         Message::Ui(UiMsg::ToggleExportMenu)
                     }),
                     d,
                 ),
                 if cfg!(windows) && !app.ui.prefer_export_primary {
-                    "Send to report"
+                    "Review report"
                 } else {
                     "Export"
                 },
@@ -754,10 +763,8 @@ fn primary_actions<'a>(app: &'a App, class: SizeClass, d: Density) -> Vec<Elemen
 
     if cfg!(windows) && !app.ui.prefer_export_primary {
         let send_btn = kit::primary_button(
-            "Send to report",
-            Some(Message::Guide(guide::GuideMsg::Open(
-                guide::INTEGRATION_TOPIC,
-            ))),
+            "Review report",
+            Some(Message::Guide(guide::GuideMsg::OpenReview)),
             d,
         );
         let export_more = kit::with_id(
@@ -787,7 +794,7 @@ pub(crate) fn shows_custom_window_controls() -> bool {
     !cfg!(target_os = "macos")
 }
 
-fn window_controls<'a>(app: &'a App, compact: bool) -> Element<'a, Message> {
+pub(super) fn window_controls<'a>(app: &'a App, compact: bool) -> Element<'a, Message> {
     let size = if compact {
         COMPACT_CAPTION_BTN
     } else {
@@ -979,7 +986,7 @@ fn page_menu_overlay<'a>(app: &'a App, index: usize, d: Density) -> Element<'a, 
         .spacing(4);
 
     let top_pad = match SizeClass::of(app.window_size.width) {
-        SizeClass::Wide => d.bar_h() + 4.0,
+        SizeClass::Wide => DOC_BAR_H + 4.0,
         SizeClass::Medium | SizeClass::Compact => d.bar_h() + PAGE_BAR_H + 4.0,
     };
 
@@ -1043,13 +1050,11 @@ fn export_menu_overlay<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         entries.push(MenuEntry::Separator);
         entries.push(MenuEntry::Item {
             icon: Some("arrow-square-in"),
-            label: "Send to report",
+            label: "Review report",
             shortcut: None,
             checked: false,
             focused: false,
-            on_press: Some(Message::Guide(guide::GuideMsg::Open(
-                guide::INTEGRATION_TOPIC,
-            ))),
+            on_press: Some(Message::Guide(guide::GuideMsg::OpenReview)),
         });
         entries.push(MenuEntry::Item {
             icon: Some("sliders"),
@@ -1065,7 +1070,11 @@ fn export_menu_overlay<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(Padding {
-            top: d.bar_h() + 4.0,
+            top: if matches!(SizeClass::of(app.window_size.width), SizeClass::Wide) {
+                DOC_BAR_H + 4.0
+            } else {
+                d.bar_h() + 4.0
+            },
             right: SPACE_3,
             left: SPACE_3,
             bottom: SPACE_3,
@@ -1092,7 +1101,7 @@ fn pages_nav_overlay<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         });
 
     let top_pad = match SizeClass::of(app.window_size.width) {
-        SizeClass::Wide => d.bar_h() + 4.0,
+        SizeClass::Wide => DOC_BAR_H + 4.0,
         SizeClass::Medium | SizeClass::Compact => d.bar_h() + PAGE_BAR_H + 4.0,
     };
 

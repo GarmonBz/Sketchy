@@ -59,7 +59,7 @@ fire-protection symbols.
 Retired symbols are deleted: `symbols.json` holds the 572 symbols you can place,
 and no copy of the old shapes is kept. Each retired id is listed under `aliases`
 in `symbols.json` with its replacement. When a sketch that uses one opens (or a
-layer is imported), Sketch Rust puts the replacement in its place, at the same
+layer is imported), Sketchy puts the replacement in its place, at the same
 position, rotation, scale and wall; the sketch saves the new id from then on.
 The replacement is the newer drawing of the same fixture, so it can differ a
 little in size or detail. The full list is in `tools/symbol-curation.json`; run

@@ -1,6 +1,6 @@
 # Opening and writing `.axf` sketches
 
-Sketch Rust opens legacy Apex-IV-era `.axf` sketch files (the ones that start
+Sketchy opens legacy Apex-IV-era `.axf` sketch files (the ones that start
 with the `APX4WIN` object-stream signature once unpacked). The file is
 **converted, never written back**: it opens as a new untitled sketch, and the
 first Save asks for a `.sketchie` name. The original `.axf` is only read.
@@ -12,20 +12,20 @@ command line (`sketch-app.exe plan.axf`).
 ## Exporting `.axf`
 
 **Menu › Export › Apex AXF** writes the current page as a legacy `.axf` using
-Sketch Rust's own clean-room encoder — the byte layouts documented below,
+Sketchy's own clean-room encoder — the byte layouts documented below,
 written back out. No Apex or proprietary code is involved anywhere in reading
 or writing.
 
 What is exported:
 
-| In Sketch Rust | In the file |
+| In Sketchy | In the file |
 | --- | --- |
 | Each closed area on the current page | An area-table entry (code, name, factor, measured area and perimeter) plus its boundary vertices |
 | Arc (bowed) walls | Boundary vertices with the DXF-style bulge of the edge leaving each vertex |
 | Text labels | Free text records with position, rotation, italic and underline |
 
 What is not exported (the same gaps as import, by design): dimension strings
-(Sketch Rust regenerates dimensions from the walls), symbols and block inserts,
+(Sketchy regenerates dimensions from the walls), symbols and block inserts,
 and open (unclosed) polylines. The exporter writes the layout subset the
 importer itself understands; a real Apex installation should read the
 geometry, but that has not been verified against Apex software and is not
@@ -33,7 +33,7 @@ claimed.
 
 ## What is imported
 
-| In the file | In Sketch Rust |
+| In the file | In Sketchy |
 | --- | --- |
 | Area table entry: code, name, factor | One closed area per boundary, with that code, name and factor. Codes not in the built-in list are added to the area-type table. |
 | Boundary vertices, including arc (bulge) edges | One exterior wall per edge; arcs become bowed walls, so the area includes the curved segments. |
@@ -48,13 +48,13 @@ mismatch of more than 0.5 % is reported in the toast shown after opening.
 
 - Door, window and fixture block inserts. The toast says how many were left
   out; they are not drawn.
-- Dimension strings. Sketch Rust draws its own dimensions from the walls.
+- Dimension strings. Sketchy draws its own dimensions from the walls.
 - The property / subject header, report fields and the other data the file
   carries.
 - Open (unclosed) polylines that are not part of an area boundary.
 - Metric files. The importer recognizes them from their dimension strings and
   refuses to open them rather than mis-scale a drawing.
-- Encrypted or otherwise unreadable files. Sketch Rust does not decrypt
+- Encrypted or otherwise unreadable files. Sketchy does not decrypt
   anything; a file that does not unpack as a plain deflate stream with the
   `APX4WIN` signature is reported as unreadable.
 
@@ -74,7 +74,7 @@ starts with `07 "APX4WIN"`.
   bulge`. A run of consecutive vertex records is one boundary; the sample
   boundaries run clockwise. The bulge belongs to the edge leaving that
   vertex and is the DXF-style `tan(angle / 4)` (negative bows to the left of
-  travel). Sketch Rust's bow angle is `-4 * atan(bulge)` in degrees.
+  travel). Sketchy's bow angle is `-4 * atan(bulge)` in degrees.
 - **Text**: a kind byte (`01` label, `02` dimension), `str06 text`, four zero
   bytes, `f64 x`, `f64 y`, then a Win16 `LOGFONT` (height, width, escapement
   in tenths of a degree, orientation, weight, italic, underline, strike-out,

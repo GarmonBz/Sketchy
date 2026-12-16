@@ -66,10 +66,10 @@ pub async fn save_sketch(default_name: String, preferred: String) -> Option<Path
     #[cfg(not(test))]
     {
         let filters = [
-            ("Sketchy sketch", "sketchy"),
+            ("Sketchy legacy sketch", "sketchy"),
             ("Sketch", "skx"),
-            ("Sketchie Store", "sketchie"),
-            ("Sketchie JSON", "sketchie.json"),
+            ("Sketchy Store", "sketchie"),
+            ("Sketchy JSON", "sketchie.json"),
             ("Sketch JSON", "json"),
         ];
         let ordered: Vec<(String, String)> = filters

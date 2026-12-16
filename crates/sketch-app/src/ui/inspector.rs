@@ -293,20 +293,7 @@ fn inspector_title(
     if has_area {
         let n = app.selection.polys.len();
         if n == 1 {
-            if let Some(p) = app
-                .drawing
-                .polygons
-                .iter()
-                .find(|p| app.selection.polys.contains(&p.id))
-            {
-                if !p.name.is_empty() {
-                    return p.name.clone();
-                }
-                if !p.kind.is_empty() && p.kind != "UND" {
-                    return p.kind.clone();
-                }
-            }
-            return "Area".to_owned();
+            return "Area properties".to_owned();
         }
         return format!("Areas ({n})");
     }
@@ -660,15 +647,17 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     let subtracted = comp.map_or(0.0, |c| c.subtracted);
     let net_area = poly.area;
     let perimeter = comp.map_or_else(|| polygon_perimeter(poly), |c| c.perimeter);
+    let dimension_text = polygon_dimensions(app, poly);
+    let gla_statement = gla_contribution_statement(app, poly, net_area, subtracted);
 
     let mut stats = column![
+        metric_line("Dimensions", dimension_text),
         metric_line("Base area", format!("{base_area:.1} sf")),
+        metric_line("Factor", format!("{:.2}", poly.factor)),
         metric_line("Total", format!("{total_area:.1} sf")),
     ]
     .spacing(2);
-    if subtracted.abs() > 0.01 {
-        stats = stats.push(metric_line("Subtracted", format!("-{subtracted:.1} sf")));
-    }
+    stats = stats.push(metric_line("Subtractions", format!("{subtracted:.1} sf")));
     stats = stats
         .push(metric_line("Net area", format!("{net_area:.1} sf")))
         .push(metric_line(
@@ -992,7 +981,7 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     column![
         label_caption("Name"),
         name_row,
-        label_caption("Type"),
+        label_caption("Area type"),
         type_row,
         column![
             label_caption("Counts toward"),
@@ -1002,7 +991,41 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
                 .color(tokens::text()),
         ]
         .spacing(2),
+        kit::divider(),
+        kit::group_header("AREA CALCULATION", None),
         stats,
+        {
+            let outside = gla_statement.starts_with("Outside GLA");
+            let tone = if outside {
+                tokens::tape()
+            } else {
+                tokens::ready()
+            };
+            container(
+                column![
+                    label_caption("GLA contribution"),
+                    text(gla_statement)
+                        .font(BARLOW_MEDIUM)
+                        .size(TEXT_12)
+                        .color(tokens::text())
+                ]
+                .spacing(SPACE_1),
+            )
+            .padding(SPACE_2)
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(crate::theme::over(
+                    tone,
+                    0.12,
+                    tokens::panel(),
+                ))),
+                border: Border {
+                    radius: RADIUS_CONTROL.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+        },
         kit::divider(),
         kit::group_header("EDIT", None),
         actions,
@@ -1027,7 +1050,11 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         kit::group_header("WALLS", None),
         walls_block,
     ]
-    .spacing(SPACE_2)
+    .spacing(if matches!(d, Density::Touch) {
+        SPACE_2
+    } else {
+        SPACE_1
+    })
     .width(Length::Fill)
     .into()
 }
@@ -1596,6 +1623,98 @@ fn selected_text_flags(app: &App) -> (bool, bool, bool) {
         );
     }
     (false, false, false)
+}
+
+fn polygon_dimensions(app: &App, poly: &sketch_core::model::Polygon) -> String {
+    if poly.points.is_empty() {
+        return "-".to_owned();
+    }
+    let min_x = poly
+        .points
+        .iter()
+        .map(|p| p.x)
+        .fold(f64::INFINITY, f64::min);
+    let max_x = poly
+        .points
+        .iter()
+        .map(|p| p.x)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let min_y = poly
+        .points
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::INFINITY, f64::min);
+    let max_y = poly
+        .points
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let units = &app.drawing.options.units;
+    format!(
+        "{} × {}",
+        units.length((max_x - min_x).max(0.0)),
+        units.length((max_y - min_y).max(0.0))
+    )
+}
+
+fn whole_sf(value: f64) -> String {
+    if (value - value.round()).abs() < 0.05 {
+        format!("{:.0}", value.round())
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+/// Explain what this outline contributes to the active page's GLA using the
+/// configured area-code definition and the actual computed net area.
+fn gla_contribution_statement(
+    app: &App,
+    poly: &sketch_core::model::Polygon,
+    net_area: f64,
+    subtracted: f64,
+) -> String {
+    let code = if poly.kind.trim().is_empty() {
+        "UND"
+    } else {
+        poly.kind.as_str()
+    };
+    if code == "UND" {
+        return "Needs a type. This outline adds 0 sf to this floor's GLA until a type is assigned."
+            .to_owned();
+    }
+    let Some(meta) = app.area_codes.iter().find(|c| c.code == code) else {
+        return format!(
+            "Outside GLA. {code} adds 0 sf to this floor's GLA (the type is not in the active code list)."
+        );
+    };
+    if !meta.include_in_gla {
+        return format!("Outside GLA. {code} adds 0 sf to this floor's GLA.");
+    }
+    let signed_contribution = net_area;
+    if signed_contribution < -0.005 {
+        let amount = -signed_contribution;
+        return format!(
+            "Deduction. {code} subtracts {} sf from this floor's GLA{}.",
+            whole_sf(amount),
+            if subtracted.abs() > 0.01 {
+                format!(" (net after {} sf subtracted)", whole_sf(subtracted.abs()))
+            } else {
+                String::new()
+            }
+        );
+    }
+    if signed_contribution <= 0.005 {
+        return format!("Outside GLA. {code} adds 0 sf to this floor's GLA for this outline.");
+    }
+    format!(
+        "Gross living area. {code} adds {} sf to this floor's GLA{}.",
+        whole_sf(signed_contribution),
+        if subtracted.abs() > 0.01 {
+            format!(" (net after {} sf subtracted)", whole_sf(subtracted.abs()))
+        } else {
+            String::new()
+        }
+    )
 }
 
 fn counts_toward_label(app: &App, code: &str) -> String {

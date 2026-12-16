@@ -6,8 +6,8 @@
 //! port keeps it in memory for the session and mirrors it to a sidecar JSON
 //! under `%APPDATA%\SketchRust` (main() opts in; the e2e never does, so its
 //! behavior is deterministic). Entries embed the model JSON ("cache the
-//! model, not the raw bytes"), are deduped by name, newest first, capped at
-//! 10, and anything over ~1.5MB is skipped (the original's `1536000` cap).
+//! model, not the raw bytes"), are deduped by file, newest first,
+//! and anything over ~1.5MB is skipped (the original's `1536000` cap).
 
 use serde::{Deserialize, Serialize};
 
@@ -26,8 +26,6 @@ pub struct RecentFile {
 
 /// The localStorage cap: `data.length > 1536000` skips the record.
 const DATA_CAP: usize = 1_536_000;
-/// `recent.length > 10` truncates.
-pub const MAX_FILES: usize = 10;
 
 impl RecentFile {
     pub fn new(name: &str, data: &str) -> Option<Self> {
@@ -55,21 +53,23 @@ pub fn parse(raw: &str) -> Vec<RecentFile> {
         .collect()
 }
 
-/// `recordRecentFile`: dedupe by name, unshift, cap at 10.
+/// Keep all recorded sketches. Older cache-only entries have no path.
 pub fn record(recent: &mut Vec<RecentFile>, entry: RecentFile) {
-    recent.retain(|e| e.name != entry.name);
+    recent.retain(|e| match (&e.path, &entry.path) {
+        (Some(a), Some(b)) => a != b,
+        _ => e.name != entry.name,
+    });
     recent.insert(0, entry);
-    recent.truncate(MAX_FILES);
 }
 
 /// The bundled demo sketch: added once, after the user's own work, so it
 /// never pushes a real sketch off the list. `false` when it is already
-/// listed (by name or path) or the list is full.
+/// listed (by name or path).
 pub fn add_demo(recent: &mut Vec<RecentFile>, entry: RecentFile) -> bool {
     let listed = recent.iter().any(|e| {
         e.name.eq_ignore_ascii_case(&entry.name) || (e.path.is_some() && e.path == entry.path)
     });
-    if listed || recent.len() >= MAX_FILES {
+    if listed {
         return false;
     }
     recent.push(entry);
@@ -159,31 +159,40 @@ mod tests {
         assert_eq!(recent[1].name, "fallingwater.sketchie");
         assert!(!add_demo(&mut recent, demo()), "already listed");
         assert_eq!(recent.len(), 2);
-        let mut full: Vec<RecentFile> = (0..MAX_FILES)
+        let mut full: Vec<RecentFile> = (0..25)
             .map(|i| RecentFile::new(&format!("f{i}.skx"), "{}").unwrap())
             .collect();
         assert!(
-            !add_demo(&mut full, demo()),
+            add_demo(&mut full, demo()),
             "a full list keeps the user's files"
         );
-        assert_eq!(full.len(), MAX_FILES);
+        assert_eq!(full.len(), 26);
     }
 
     #[test]
-    fn record_dedupes_unshifts_and_caps_at_ten() {
+    fn record_keeps_all_sketches_across_restarts() {
         let mut recent: Vec<RecentFile> = Vec::new();
-        for i in 0..12 {
+        for i in 0..25 {
             record(
                 &mut recent,
                 RecentFile::new(&format!("f{i}.skx"), "{}").unwrap(),
             );
         }
-        assert_eq!(recent.len(), 10);
-        assert_eq!(recent[0].name, "f11.skx");
+        assert_eq!(recent.len(), 25);
+        assert_eq!(recent[0].name, "f24.skx");
         // A re-save of an older name moves it to the front.
         record(&mut recent, RecentFile::new("f5.skx", "{}").unwrap());
         assert_eq!(recent[0].name, "f5.skx");
-        assert_eq!(recent.len(), 10);
+        assert_eq!(recent.len(), 25);
+        let restored = parse(&serde_json::to_string(&recent).unwrap());
+        assert_eq!(recent, restored);
+        assert_eq!(restored.last().unwrap().name, "f0.skx");
+        for path in ["one/site.skx", "two/site.skx", "one/site.skx"] {
+            let mut entry = RecentFile::new("site.skx", "{}").unwrap();
+            entry.path = Some(path.into());
+            record(&mut recent, entry);
+        }
+        assert_eq!(recent.len(), 27);
         // The ~1.5MB cap skips.
         let big = RecentFile::new("big.skx", &"x".repeat(1_536_001));
         assert!(big.is_none());

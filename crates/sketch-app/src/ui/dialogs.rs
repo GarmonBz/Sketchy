@@ -142,6 +142,10 @@ pub fn layers<'a>(app: &'a App, size_class: SizeClass, d: Density) -> Vec<Elemen
     if let Some(layer) = shortcuts_layer(&app.shortcuts, win, size_class, d) {
         out.push(layer);
     }
+    #[cfg(windows)]
+    if let Some(layer) = super::report_review::layer(app, win, size_class, d) {
+        out.push(layer);
+    }
     if let Some(layer) = guide_layer(&app.guide, win, size_class, d) {
         out.push(layer);
     }
@@ -597,7 +601,7 @@ fn alert_dialog_layer<'a>(
         match &dlg.on_ok {
             Action::RenameDocument => "Rename sketch".to_string(),
             Action::RenamePage(_) => "Rename page".to_string(),
-            _ => "Sketch Rust".to_string(),
+            _ => "Sketchy".to_string(),
         }
     } else {
         dlg.title.clone()
@@ -1805,8 +1809,8 @@ fn subject_info_layer<'a>(
 
             let meta = section_box(
                 row![
-                    label_text("Created By: Sketch Rust"),
-                    label_text("Modified By: Sketch Rust"),
+                    label_text("Created By: Sketchy"),
+                    label_text("Modified By: Sketchy"),
                     label_text("Format Version: Sketch-Web"),
                 ]
                 .spacing(SPACE_4)
@@ -3391,18 +3395,48 @@ fn guide_layer<'a>(
     #[cfg(windows)]
     if current == INTEGRATION_TOPIC {
         let mut report_col = column![
+            row![
+                text("Review report")
+                    .font(BARLOW_SEMIBOLD)
+                    .size(TEXT_14)
+                    .color(tokens::text())
+                    .width(Length::Fill),
+                kit::text_button(
+                    "Back to sketch",
+                    Some(gm(GuideMsg::Close)),
+                    d,
+                ),
+            ]
+            .spacing(SPACE_2)
+            .align_y(Alignment::Center)
+            .width(Length::Fill),
             body_text("Check for an open Appraise-It Pro report session and preview sketch pages before sending."),
-            row![kit::primary_button(
-                "Check open report",
-                (!guide_state.report_busy).then_some(gm(GuideMsg::CheckReport)),
-                d,
-            )]
-            .spacing(SPACE_2),
+            row![
+                kit::primary_button(
+                    "Open review",
+                    Some(gm(GuideMsg::OpenReview)),
+                    d,
+                ),
+                kit::text_button(
+                    "Check open report",
+                    (!guide_state.report_busy).then_some(gm(GuideMsg::CheckReport)),
+                    d,
+                ),
+            ]
+            .spacing(SPACE_2)
+            .align_y(Alignment::Center),
         ]
         .spacing(SPACE_2);
 
         if let Some(status) = &guide_state.report_status {
             report_col = report_col.push(body_text(status.clone()));
+        }
+        if guide_state.report_target.is_some() && !guide_state.report_busy {
+            report_col = report_col.push(kit::text_button(
+                "Change report",
+                Some(gm(GuideMsg::CheckReport)),
+                d,
+            ));
         }
         if guide_state.report_target.is_some() && guide_state.sketch_preview.is_empty() {
             report_col = report_col.push(kit::text_button(
@@ -3443,14 +3477,23 @@ fn guide_layer<'a>(
                     ));
                     if guide_state.include_areas {
                         report_col = report_col
-                            .push(body_text("Review replacements for the subject living unit before transferring totals."))
+                            .push(body_text("Review the current and proposed values for the subject living unit before sending."))
                             .push(body_text(preview.summary()));
+                    } else {
+                        report_col = report_col.push(body_text(
+                            "Images only. Report area fields will not change; the sketch may still show area annotations.",
+                        ));
                     }
                 }
                 Some(Err(reason)) => {
-                    report_col = report_col.push(label_text(reason.clone()));
+                    report_col =
+                        report_col.push(label_text(format!("Area totals unavailable: {reason}")));
                 }
-                None => {}
+                None => {
+                    report_col = report_col.push(body_text(
+                        "This report does not offer area totals; enter them manually in Appraise-It Pro.",
+                    ));
+                }
             }
             let send_lbl = if guide_state.include_areas {
                 "Send sketch and area totals"
@@ -3459,7 +3502,7 @@ fn guide_layer<'a>(
             };
             report_col = report_col.push(kit::primary_button(
                 send_lbl,
-                Some(gm(GuideMsg::SendSketch)),
+                (!guide_state.report_busy).then_some(gm(GuideMsg::SendSketch)),
                 d,
             ));
         }

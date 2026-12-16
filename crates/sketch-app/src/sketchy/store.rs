@@ -54,7 +54,7 @@ fn validate(conn: &Connection) -> Result<String> {
     let app: i64 = db(conn.pragma_query_value(None, "application_id", |row| row.get(0)))?;
     let version: i64 = db(conn.pragma_query_value(None, "user_version", |row| row.get(0)))?;
     if app != APPLICATION_ID || version != 1 {
-        return Err("Unsupported SQLite file. Expected Sketchie store version 1.".into());
+        return Err("Unsupported SQLite file. Expected .sketchie store version 1.".into());
     }
     let unsafe_schema: bool = db(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type IN ('trigger','view')
@@ -237,7 +237,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("test.sqlite");
         let db = Connection::open(&path).unwrap();
-        assert!(read(&path).unwrap_err().contains("Expected Sketchie store"));
+        assert!(read(&path).unwrap_err().contains("Expected .sketchie store"));
         db.execute_batch(SCHEMA).unwrap();
         db.execute_batch("CREATE VIEW unsafe_view AS SELECT key FROM meta")
             .unwrap();

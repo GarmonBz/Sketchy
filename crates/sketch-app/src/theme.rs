@@ -56,35 +56,37 @@ struct Palette {
     muted: Color,
 }
 
-/// Dark theme palette: the "field precision CAD" palette adopted on
-/// 2026-11-17. Surface container high for fields and active tabs, surface
-/// container low for panels and floating pop-ups, surface bright for hover.
-/// The top bar uses the deepest surface (`DARK_CHROME`).
+/// Charcoal interface surfaces.
 const DARK: Palette = Palette {
-    bg_app: hex(0x20252e),
-    bg_panel: hex(0x181c23),
-    bg_bar: hex(0x181c23),
-    bg_hover: hex(0x353941),
-    accent: hex(0x0091ff),
-    border: hex(0x282f3b),
-    text: hex(0xf0f4f8),
-    muted: hex(0x8b98a5),
+    bg_app: hex(0x2b3038),
+    bg_panel: hex(0x1f232a),
+    bg_bar: hex(0x181c22),
+    bg_hover: hex(0x303f50),
+    accent: hex(0x116bd2),
+    border: hex(0x363d47),
+    text: hex(0xf1f3f6),
+    muted: hex(0xb9bfc7),
 };
 
-/// The dark theme's deepest surface (surface container lowest), used for the
-/// top bar.
-pub const DARK_CHROME: Color = hex(0x0a0e15);
+/// The dark theme's toolbar surface, used for the top/document bar.
+pub const DARK_CHROME: Color = hex(0x181c22);
 
-/// Blue theme palette (text colours stay the dark theme's).
+/// Focus ring and selected-control outline in the Dark theme.
+pub const DARK_FOCUS: Color = hex(0x66bdff);
+
+/// Saved or connected status in the Dark theme.
+pub const DARK_READY: Color = hex(0x5edbc0);
+
+/// Original Sketchie 0.5 navy Dark palette.
 const BLUE: Palette = Palette {
-    bg_app: hex(0x17243a),
-    bg_panel: hex(0x1e3150),
-    bg_bar: hex(0x263f66),
-    bg_hover: hex(0x34547f),
-    accent: hex(0x2b8ad6),
-    border: hex(0x4a668c),
-    text: hex(0xcccccc),
-    muted: hex(0x858585),
+    bg_app: hex(0x202f44),
+    bg_panel: hex(0x162233),
+    bg_bar: hex(0x111b2a),
+    bg_hover: hex(0x193b60),
+    accent: hex(0x116bd2),
+    border: hex(0x263a55),
+    text: hex(0xeef4fc),
+    muted: hex(0xadbed1),
 };
 
 /// Light theme palette.
@@ -149,8 +151,8 @@ pub fn border() -> Color {
 /// `--bg-canvas`
 pub fn bg_canvas() -> Color {
     match interface_theme() {
-        InterfaceTheme::Dark => hex(0x0f141a),
-        InterfaceTheme::Blue => hex(0x0b1728),
+        InterfaceTheme::Dark => hex(0x111419),
+        InterfaceTheme::Blue => hex(0x0c1421),
         InterfaceTheme::Light => hex(0xffffff),
     }
 }
@@ -162,22 +164,12 @@ pub fn text_main() -> Color {
 pub fn muted() -> Color {
     palette().muted
 }
-/// Muted and primary text for the new chrome. Dark uses its palette
-/// (`#8B98A5`, `#F0F4F8`); Blue keeps the measured native-dialog greys
-/// (`#9A9A9A`, `#D4D4D4`); Light uses its palette.
+/// Keep chrome text consistent with the active palette.
 pub fn muted_alt() -> Color {
-    match interface_theme() {
-        InterfaceTheme::Light => LIGHT.muted,
-        InterfaceTheme::Dark => DARK.muted,
-        InterfaceTheme::Blue => hex(0x9a9a9a),
-    }
+    muted()
 }
 pub fn text_alt() -> Color {
-    match interface_theme() {
-        InterfaceTheme::Light => LIGHT.text,
-        InterfaceTheme::Dark => DARK.text,
-        InterfaceTheme::Blue => hex(0xd4d4d4),
-    }
+    text_main()
 }
 /// Icon accents used inline in the original markup.
 pub const ICON_BLUE: Color = hex(0x63b3ed);

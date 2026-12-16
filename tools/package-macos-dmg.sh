@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Sketch Rust.app (via package-macos.sh) and wrap it in a UDZO .dmg under dist/.
+# Build Sketchy.app (via package-macos.sh) and wrap it in a UDZO .dmg under dist/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -39,7 +39,7 @@ if [[ -z "${VERSION}" ]]; then
   exit 1
 fi
 
-APP="dist/macos/Sketch Rust.app"
+APP="dist/macos/Sketchy.app"
 (
   unset APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_NOTARY_KEY APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID
   if [[ "$SKIP_BUILD" -eq 1 ]]; then
@@ -97,7 +97,7 @@ rm -f "$DMG_PATH" "${DMG_PATH}.sha256"
 
 # Compressed read-only image; double-click → drag .app to Applications (or run in place).
 hdiutil create \
-  -volname "Sketch Rust" \
+  -volname "Sketchy" \
   -srcfolder "$STAGE" \
   -ov \
   -format UDZO \

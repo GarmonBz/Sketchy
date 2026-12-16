@@ -100,7 +100,7 @@ try {
         $g.FillRectangle($panel, 0, 0, 164, 312)
         $g.DrawImage($icon, 34, 40, 96, 96)
         $font = New-Object System.Drawing.Font 'Segoe UI', 13, ([System.Drawing.FontStyle]::Bold)
-        $g.DrawString('Sketch Rust', $font, [System.Drawing.Brushes]::White, 28, 150)
+        $g.DrawString('Sketchy', $font, [System.Drawing.Brushes]::White, 28, 150)
     } (Join-Path $work 'Dialog.bmp')
     $icon.Dispose()
 
@@ -125,15 +125,15 @@ try {
         # An existing install (the portable zip's or an older installer's) may own the same
         # shortcut names; the MSI replaces and then deletes them, so put them back afterwards.
         $keep = @{}
-        foreach ($l in (Join-Path ([Environment]::GetFolderPath('Programs')) 'Sketch Rust.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sketch Rust.lnk')) {
+        foreach ($l in (Join-Path ([Environment]::GetFolderPath('Programs')) 'Sketchy.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sketchy.lnk')) {
             if (Test-Path -LiteralPath $l) { $copy = Join-Path $work ([IO.Path]::GetFileName((Split-Path $l)) + '.lnk.bak'); Copy-Item -LiteralPath $l -Destination $copy -Force; $keep[$l] = $copy }
         }
         $log = Join-Path $work 'install.log'
         $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /l*v `"$log`" INSTALLFOLDER=`"$scratch\`"" -Wait -PassThru
         if ($p.ExitCode -ne 0) { throw "msiexec /i exited $($p.ExitCode); see $log" }
         foreach ($f in 'sketch-app.exe', 'symbols.json', 'symbols.original.json') { if (-not (Test-Path -LiteralPath (Join-Path $scratch $f))) { throw "$f was not installed" } }
-        $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sketch Rust.lnk'
-        $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sketch Rust.lnk'
+        $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sketchy.lnk'
+        $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sketchy.lnk'
         foreach ($l in $startMenu, $desktop) { if (-not (Test-Path -LiteralPath $l)) { throw "missing shortcut $l" } }
         # Settings > Apps: this build's product must be registered, with the app icon.
         $installer = New-Object -ComObject WindowsInstaller.Installer

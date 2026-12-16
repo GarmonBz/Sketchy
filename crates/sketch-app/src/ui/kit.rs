@@ -958,22 +958,32 @@ pub fn tile<'a>(
     density: Density,
 ) -> Element<'a, Message> {
     let disabled = on_press.is_none();
+    let dark = crate::theme::interface_theme() == crate::theme::InterfaceTheme::Dark;
+    let selected = if dark {
+        tokens::focus()
+    } else {
+        tokens::accent()
+    };
     let fg = if disabled {
         tokens::disabled()
     } else if active {
-        tokens::on_accent()
+        if dark {
+            tokens::bar()
+        } else {
+            tokens::on_accent()
+        }
     } else {
         tokens::text()
     };
     let (w, h) = density.tray_button();
     let spec = SurfaceSpec {
         bg: if active && !disabled {
-            tokens::accent()
+            selected
         } else {
             tokens::bar()
         },
         hover_bg: if active && !disabled {
-            crate::theme::over(Color::WHITE, 0.10, tokens::accent())
+            crate::theme::over(Color::WHITE, 0.10, selected)
         } else {
             tokens::hover()
         },
@@ -988,6 +998,15 @@ pub fn tile<'a>(
     let body = column![
         if active || disabled {
             icons::mono(icon_name, density.icon_size(), fg)
+        } else if dark {
+            let color = match icon_name {
+                "pencil-simple" | "eraser" | "square" | "bezier-curve" => {
+                    crate::theme::hex(0xffd177)
+                }
+                "ruler" | "text-t" | "couch" | "arrows-out-cardinal" => tokens::ready(),
+                _ => selected,
+            };
+            icons::mono(icon_name, density.icon_size(), color)
         } else {
             icons::tinted(icon_name, false, density.icon_size(), fg)
         },
@@ -1555,7 +1574,79 @@ pub fn context_press<'a>(
     long_press(mouse_area(child).on_right_press(msg.clone()), msg)
 }
 
+type Anchor = std::rc::Rc<std::cell::Cell<Option<Rectangle>>>;
+
+enum DropdownLayout {
+    Measure(widget::Id, Anchor),
+    Position(Anchor),
+}
+
+struct FindTrigger {
+    id: widget::Id,
+    bounds: Option<Rectangle>,
+    offset: iced::Vector,
+    pending: iced::Vector,
+}
+
+impl widget::Operation for FindTrigger {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn widget::Operation)) {
+        let previous = self.offset;
+        self.offset += std::mem::take(&mut self.pending);
+        visit(self);
+        self.offset = previous;
+    }
+
+    fn scrollable(
+        &mut self,
+        _: Option<&widget::Id>,
+        _: Rectangle,
+        _: Rectangle,
+        translation: iced::Vector,
+        _: &mut dyn widget::operation::Scrollable,
+    ) {
+        self.pending = translation;
+    }
+
+    fn container(&mut self, id: Option<&widget::Id>, bounds: Rectangle) {
+        if id == Some(&self.id) {
+            self.bounds = Some(Rectangle {
+                x: bounds.x - self.offset.x,
+                y: bounds.y - self.offset.y,
+                ..bounds
+            });
+        }
+    }
+}
+
+/// Stack lays out the base first. Share only this layout pass's measured
+/// bounds so resizing or scrolling needs no follow-up application message.
+pub fn dropdown<'a>(
+    base: Element<'a, Message>,
+    id: &'static str,
+    card: Element<'a, Message>,
+    close: Message,
+) -> Element<'a, Message> {
+    let anchor = Anchor::default();
+    let base = Element::new(IsolateOperate {
+        child: base,
+        dropdown: Some(DropdownLayout::Measure(id.into(), anchor.clone())),
+    });
+    let menu = Element::new(IsolateOperate {
+        child: with_id("drawing-dropdown", iced::widget::opaque(card)),
+        dropdown: Some(DropdownLayout::Position(anchor)),
+    });
+    iced::widget::stack![
+        base,
+        mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(close),
+        menu
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
 struct IsolateOperate<'a> {
+    dropdown: Option<DropdownLayout>,
     child: Element<'a, Message>,
 }
 
@@ -1582,9 +1673,43 @@ impl Widget<Message, iced::Theme, iced::Renderer> for IsolateOperate<'_> {
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.child
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+        let child = self.child.as_widget_mut();
+        let node = child.layout(&mut tree.children[0], renderer, limits);
+        match &self.dropdown {
+            Some(DropdownLayout::Measure(id, anchor)) => {
+                let mut find = FindTrigger {
+                    id: id.clone(),
+                    bounds: None,
+                    offset: iced::Vector::ZERO,
+                    pending: iced::Vector::ZERO,
+                };
+                child.operate(
+                    &mut tree.children[0],
+                    Layout::new(&node),
+                    renderer,
+                    &mut find,
+                );
+                anchor.set(find.bounds);
+                node
+            }
+            Some(DropdownLayout::Position(anchor)) => {
+                let button = anchor.get().unwrap_or_default();
+                let size = node.size();
+                let max = limits.max();
+                let x = button.x.min(max.width - size.width - SPACE_1).max(0.0);
+                let below = button.y + button.height + SPACE_2;
+                let above = button.y - size.height - SPACE_2;
+                let y = if below + size.height <= max.height {
+                    below
+                } else if above >= 0.0 {
+                    above
+                } else {
+                    (max.height - size.height).max(0.0)
+                };
+                node.move_to(Point::new(x, y))
+            }
+            None => node,
+        }
     }
 
     fn operate(
@@ -1685,6 +1810,7 @@ impl Widget<Message, iced::Theme, iced::Renderer> for IsolateOperate<'_> {
 /// Wraps a subtree so `widget::Operation` viewport mutations stay local to `child`.
 pub fn isolate_operate<'a>(child: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     Element::new(IsolateOperate {
+        dropdown: None,
         child: child.into(),
     })
 }
