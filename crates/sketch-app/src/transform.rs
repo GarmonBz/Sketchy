@@ -230,18 +230,8 @@ pub fn flip_selected(d: &mut Drawing, sel: &Selection, axis: Axis) -> bool {
 
 /// `moveSelected(dx, dy)`: translate the selection by a delta.
 ///
-/// Two regimes, exactly as the original's:
-///
-/// * **Lines selected, no areas** — a connected wall stretches: only the
-///   endpoint it shares with the selection follows, its far end stays put.
-/// * **Areas selected** — only the selection's own boundary walls move (the
-///   selected walls plus the walls of the selected areas' edges), and any
-///   other area that genuinely *shares one of those walls* is glued to it.
-///   A merely coincident vertex is left alone, so a subtraction area drawn
-///   against another area's corner can move without grabbing it.
-///
-/// Not ported: `ownBoundaryLine`'s detachment of a wall a moving area shares
-/// with a staying area — that needs the edge-borrowing test.
+/// Moving walls stretches joined endpoints. Moving whole areas detaches
+/// their shared edges so unselected boundaries remain intact.
 pub fn move_selected(d: &mut Drawing, sel: &Selection, dx: f64, dy: f64) -> bool {
     if sel.lines.is_empty()
         && sel.polys.is_empty()
@@ -273,46 +263,42 @@ pub fn move_selected(d: &mut Drawing, sel: &Selection, dx: f64, dy: f64) -> bool
         })
         .collect();
 
-    let mut moving_line_ids: HashSet<i64> = sel.lines.clone();
-    for poly in d.polygons.iter().filter(|p| sel.polys.contains(&p.id)) {
-        for edge in &poly.edges {
-            if let Some(id) = edge.line_id {
-                moving_line_ids.insert(id);
-            }
-        }
-    }
-    let mut moving_points: HashSet<String> = HashSet::new();
-    for line in d.lines.iter().filter(|l| sel.lines.contains(&l.id)) {
-        moving_points.insert(point_key(line.start));
-        moving_points.insert(point_key(line.end));
-    }
-    for poly in d.polygons.iter().filter(|p| sel.polys.contains(&p.id)) {
-        for p in &poly.points {
-            moving_points.insert(point_key(*p));
-        }
-    }
-
-    // Non-selected areas glued to a wall they share with the selection.
-    let mut glue: Vec<(usize, HashSet<String>)> = Vec::new();
+    let mut moving_line_ids = sel.lines.clone();
+    let mut moving_points = HashSet::new();
     if selection_has_areas {
-        for (i, poly) in d.polygons.iter().enumerate() {
-            if sel.polys.contains(&poly.id) {
+        if dx == 0.0 && dy == 0.0 {
+            return false;
+        }
+        // The selection may also explicitly contain the shared line ID.
+        // Keep the original with the stationary area on every drag update.
+        let stationary: HashSet<_> = d
+            .polygons
+            .iter()
+            .filter(|p| !sel.polys.contains(&p.id))
+            .flat_map(|p| p.edges.iter().filter_map(|e| e.line_id))
+            .collect();
+        moving_line_ids.retain(|id| !stationary.contains(id));
+        for i in 0..d.polygons.len() {
+            if !sel.polys.contains(&d.polygons[i].id) {
                 continue;
             }
-            let mut keys = HashSet::new();
-            for edge in &poly.edges {
-                let Some(id) = edge.line_id else { continue };
-                if !moving_line_ids.contains(&id) {
+            for j in 0..d.polygons[i].edges.len().min(d.polygons[i].points.len()) {
+                let Some(id) = d.polygons[i].edges[j].line_id else {
                     continue;
+                };
+                if stationary.contains(&id)
+                    || crate::define_area::edge_borrows_part_of_wall(d, &d.polygons[i], j)
+                {
+                    moving_line_ids.remove(&id);
+                    crate::define_area::own_boundary_line(d, i, j);
                 }
-                if let Some(line) = d.lines.iter().find(|l| l.id == id) {
-                    keys.insert(point_key(line.start));
-                    keys.insert(point_key(line.end));
-                }
+                moving_line_ids.extend(d.polygons[i].edges[j].line_id);
             }
-            if !keys.is_empty() {
-                glue.push((i, keys));
-            }
+        }
+    } else {
+        for line in d.lines.iter().filter(|l| sel.lines.contains(&l.id)) {
+            moving_points.insert(point_key(line.start));
+            moving_points.insert(point_key(line.end));
         }
     }
 
@@ -335,13 +321,8 @@ pub fn move_selected(d: &mut Drawing, sel: &Selection, dx: f64, dy: f64) -> bool
 
     for (i, poly) in d.polygons.iter_mut().enumerate() {
         let move_with_area = sel.polys.contains(&poly.id);
-        let glue_keys = glue.iter().find(|(idx, _)| *idx == i).map(|(_, keys)| keys);
         for p in &mut poly.points {
-            let key = point_key(*p);
-            if move_with_area
-                || glue_keys.is_some_and(|keys| keys.contains(&key))
-                || (!selection_has_areas && moving_points.contains(&key))
-            {
+            if move_with_area || (!selection_has_areas && moving_points.contains(&point_key(*p))) {
                 *p = Pt::new(p.x + dx, p.y + dy);
             }
         }
@@ -1028,6 +1009,70 @@ mod move_tests {
         // Wall 2 is not part of the area, so it does not stretch.
         assert_eq!(d.lines[1].start, Pt::new(10.0, 0.0));
         assert_eq!(d.lines[1].end, Pt::new(20.0, 0.0));
+    }
+
+    fn attached_squares() -> Drawing {
+        let mut d = sketch();
+        d.set_next_id(102);
+        d.lines.extend([
+            wall(3, 10., 0., 10., 10.),
+            wall(4, 10., 10., 0., 10.),
+            wall(5, 0., 10., 0., 0.),
+            wall(6, 20., 0., 20., 10.),
+            wall(7, 20., 10., 10., 10.),
+        ]);
+        d.polygons[0].edges = Polygon::build_edges(&d.polygons[0].points, &d.lines);
+        let mut second = d.polygons[0].clone();
+        second.id = 101;
+        for p in &mut second.points {
+            p.x += 10.;
+        }
+        second.edges = Polygon::build_edges(&second.points, &d.lines);
+        d.polygons.push(second);
+        d
+    }
+
+    #[test]
+    fn moving_attached_area_preserves_original_and_detaches_once() {
+        let mut d = attached_squares();
+        let original = d.polygons[0].clone();
+        let walls = d.lines.clone();
+        let sel = Selection {
+            polys: [101].into_iter().collect(),
+            lines: [3].into_iter().collect(),
+            ..Selection::default()
+        };
+        move_selected(&mut d, &sel, 0., 0.);
+        assert_eq!(d.lines, walls);
+        for _ in 0..2 {
+            assert!(move_selected(&mut d, &sel, 7., -5.));
+            assert_eq!(d.polygons[0], original);
+            for i in [0, 2, 3, 4] {
+                assert_eq!(d.lines[i], walls[i]);
+            }
+            assert_eq!(d.lines.len(), 8);
+            for poly in &d.polygons {
+                assert_eq!(poly.edges, Polygon::build_edges(&poly.points, &d.lines));
+                assert_eq!(d.engine().calculate_area(&poly.points, &poly.edges), 100.);
+            }
+        }
+        assert_eq!(d.polygons[1].points[0], Pt::new(24., -10.));
+        assert_eq!(d.close_loops(1.), 0);
+    }
+
+    #[test]
+    fn moving_both_attached_areas_keeps_one_common_wall() {
+        let mut d = attached_squares();
+        let sel = Selection {
+            polys: [100, 101].into_iter().collect(),
+            ..Selection::default()
+        };
+        assert!(move_selected(&mut d, &sel, 7., -5.));
+        assert_eq!(d.lines.len(), 7);
+        assert_eq!(d.lines[2].start, Pt::new(17., -5.));
+        for poly in &d.polygons {
+            assert_eq!(poly.edges, Polygon::build_edges(&poly.points, &d.lines));
+        }
     }
 
     #[test]
