@@ -27,10 +27,6 @@ const fn hex(rgb: u32) -> Color {
     )
 }
 
-const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Color {
-    Color::from_rgba(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a)
-}
-
 /// `colors.wallExt` / `wallInt` (fallbacks when a line has no colour).
 const WALL_EXT: Color = hex(0x2B6CB0);
 const WALL_INT: Color = hex(0x63B3ED);
@@ -49,7 +45,6 @@ const CURVE_GUIDE: Color = hex(0x22C55E);
 
 /// `colors.wallPreview` — rubber band, live angle, rise/run labels.
 const WALL_PREVIEW: Color = hex(0xEF4444);
-const RISE_RUN: Color = rgba(239, 68, 68, 0.65);
 /// `dimLabel` / `witnessLine` follow the canvas theme (`canvas_theme`).
 fn dim_label() -> Color {
     crate::canvas_theme::current().dim_label()
@@ -1120,44 +1115,89 @@ fn draw_vertices(frame: &mut Frame, scene: &Scene) {
     }
 }
 
-/// `drawRiseRun` — dashed run/rise legs with their lengths.
-fn draw_rise_run(frame: &mut Frame, scene: &Scene, anchor_w: Pt, target_w: Pt) {
-    let (dxw, dyw) = (target_w.x - anchor_w.x, target_w.y - anchor_w.y);
-    if dxw.abs() < 0.1 || dyw.abs() < 0.1 {
+/// Dimension the active wall and the closing vector in separate screen-space lanes.
+fn draw_projections(frame: &mut Frame, scene: &Scene, from: Pt, to: Pt, closing: bool) {
+    let (a, b) = (scene.screen(from), scene.screen(to));
+    let dx = (from.x - to.x).abs();
+    let dy = (from.y - to.y).abs();
+    // An axial segment already has its full length printed alongside it.
+    if dx < 0.01 || dy < 0.01 {
         return;
     }
-    let (anchor, target) = (scene.screen(anchor_w), scene.screen(target_w));
-    let corner = Point::new(target.x, anchor.y);
-    let path = Path::new(|p| {
-        p.move_to(anchor);
-        p.line_to(corner);
-        p.line_to(target);
-    });
-    frame.stroke(
-        &path,
-        Stroke {
-            line_dash: dashed(&[4.0, 4.0]),
-            ..Stroke::default().with_color(RISE_RUN).with_width(1.0)
-        },
-    );
-    guide_label(
-        frame,
-        scene.drawing.options.units.length(dxw.abs()),
-        Point::new((anchor.x + corner.x) / 2.0, anchor.y - 11.0),
-        preview_color(&scene.drawing.options),
-        CONSOLAS,
-        11.0,
-        scene.text_zoom_floor > 0.0,
-    );
-    guide_label(
-        frame,
-        scene.drawing.options.units.length(dyw.abs()),
-        Point::new(target.x + 15.0, (corner.y + target.y) / 2.0),
-        preview_color(&scene.drawing.options),
-        CONSOLAS,
-        11.0,
-        scene.text_zoom_floor > 0.0,
-    );
+    let ink = if closing {
+        dim_label()
+    } else {
+        preview_color(&scene.drawing.options)
+    };
+    let offset: f32 = if closing { 52.0 } else { 20.0 };
+    for vertical in [false, true] {
+        let (lo, hi, base, limit, value) = if vertical {
+            (a.y, b.y, b.x, frame.width(), dy)
+        } else {
+            (a.x, b.x, b.y, frame.height(), dx)
+        };
+        let sign = if base + 76.0 > limit && base > 76.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let point = |along, extra| {
+            let cross = base + sign * (offset + extra);
+            if vertical {
+                Point::new(cross, along)
+            } else {
+                Point::new(along, cross)
+            }
+        };
+        let stroke = Stroke::default()
+            .with_width(1.1)
+            .with_color(Color { a: 0.7, ..ink });
+        frame.stroke(
+            &Path::line(point(lo, 0.0), point(hi, 0.0)),
+            Stroke {
+                line_dash: if closing {
+                    dashed(&[4.0, 4.0])
+                } else {
+                    Default::default()
+                },
+                ..stroke
+            },
+        );
+        for end in [lo, hi] {
+            frame.stroke(&Path::line(point(end, -5.0), point(end, 5.0)), stroke);
+        }
+        let label = scene.drawing.options.units.length(value);
+        let half = label.chars().count() as f32 * 4.0;
+        let extent = if vertical {
+            frame.height()
+        } else {
+            frame.width()
+        };
+        let center = ((lo + hi) * 0.5).max(half).min(extent - half);
+        frame.with_save(|f| {
+            let at = point(center, 12.0);
+            f.translate(Vector::new(at.x, at.y));
+            if vertical {
+                f.rotate(-std::f32::consts::FRAC_PI_2);
+            }
+            guide_label(f, label, Point::ORIGIN, ink, CONSOLAS_BOLD, 13.0, true);
+        });
+    }
+}
+
+fn angle_sweeps(delta: f64) -> [f64; 2] {
+    use std::f64::consts::{PI, TAU};
+    let included = (delta + PI).rem_euclid(TAU) - PI;
+    [included, included - included.signum() * PI]
+}
+
+#[test]
+fn opposite_turns_have_supplementary_angles() {
+    for direction in [-1.0, 1.0] {
+        let [inside, turn] = angle_sweeps(direction * 435_f64.to_radians());
+        assert!((inside.to_degrees() - direction * 75.0).abs() < 1e-8);
+        assert!((turn.to_degrees() + direction * 105.0).abs() < 1e-8);
+    }
 }
 
 /// `drawLiveAngle` — the arc between the previous wall and the rubber band
@@ -1180,45 +1220,55 @@ fn draw_live_angle(frame: &mut Frame, scene: &Scene, prev_w: Pt, anchor_w: Pt, t
     if l1 < 4.0 || l2 < 4.0 {
         return;
     }
-    let cosine = ((v1.0 * v2.0 + v1.1 * v2.1) / (l1 * l2)).clamp(-1.0, 1.0);
-    let degrees = cosine.acos().to_degrees();
     let a1 = v1.1.atan2(v1.0);
     let a2 = v2.1.atan2(v2.0);
-    let mut delta = a2 - a1;
-    while delta > std::f64::consts::PI {
-        delta -= std::f64::consts::TAU;
-    }
-    while delta < -std::f64::consts::PI {
-        delta += std::f64::consts::TAU;
-    }
-    let radius = 28.0;
-    let arc = Path::new(|p| {
-        p.arc(Arc {
-            center: anchor,
-            radius,
-            start_angle: Radians(a1 as f32),
-            end_angle: Radians((a1 + delta) as f32),
-        })
-    });
-    frame.stroke(
-        &arc,
-        Stroke::default()
-            .with_color(preview_color(&scene.drawing.options))
-            .with_width(1.5),
-    );
-    let mid = a1 + delta / 2.0;
-    guide_label(
-        frame,
-        format!("{}°", js_round(degrees) as i64),
+    let radius = (l1.min(l2) * 0.38).clamp(30.0, 78.0) as f32;
+    let radial = |angle: f64, r: f32| {
         Point::new(
-            anchor.x + (mid.cos() * (radius as f64 + 14.0)) as f32,
-            anchor.y + (mid.sin() * (radius as f64 + 14.0)) as f32,
-        ),
-        preview_color(&scene.drawing.options),
-        CONSOLAS_BOLD,
-        11.0,
-        scene.text_zoom_floor > 0.0,
+            anchor.x + angle.cos() as f32 * r,
+            anchor.y + angle.sin() as f32 * r,
+        )
+    };
+    let active = preview_color(&scene.drawing.options);
+    let dashed_ink = |color| Stroke {
+        line_dash: dashed(&[3.0, 3.0]),
+        ..Stroke::default().with_color(color).with_width(1.2)
+    };
+    frame.stroke(
+        &Path::line(anchor, radial(a1, radius + 16.0)),
+        dashed_ink(active),
     );
+    for (i, sweep) in angle_sweeps(a2 - a1).into_iter().enumerate() {
+        let start = if i == 0 {
+            a1
+        } else {
+            a1 + std::f64::consts::PI
+        };
+        let ink = if i == 0 { hex(0x3984ED) } else { active };
+        let arc = Path::new(|p| {
+            p.move_to(radial(start, radius));
+            for step in 1..=48 {
+                p.line_to(radial(start + sweep * step as f64 / 48.0, radius));
+            }
+        });
+        frame.stroke(&arc, dashed_ink(ink));
+        guide_label(
+            frame,
+            format!("{}°", js_round(sweep.abs().to_degrees()) as i64),
+            radial(
+                start + sweep * 0.5,
+                if radius > 54.0 {
+                    radius - 19.0
+                } else {
+                    radius + 16.0
+                },
+            ),
+            ink,
+            CONSOLAS_BOLD,
+            14.0,
+            scene.text_zoom_floor > 0.0,
+        );
+    }
 }
 
 /// `drawReturnGuide` — dashed line from the chain's start to the target.
@@ -1227,6 +1277,7 @@ fn draw_return_guide(frame: &mut Frame, scene: &Scene, start_w: Pt, target_w: Pt
     if dist < 0.5 {
         return;
     }
+    draw_projections(frame, scene, start_w, target_w, true);
     let (start, target) = (scene.screen(start_w), scene.screen(target_w));
     frame.stroke(
         &Path::line(start, target),
@@ -1279,10 +1330,10 @@ fn draw_rubber_band(frame: &mut Frame, scene: &Scene, target: Pt) {
             (a, b),
             side,
             None,
-            WALL_PREVIEW,
+            preview_color(&d.options),
             false,
         );
-        draw_rise_run(frame, scene, last, target);
+        draw_projections(frame, scene, last, target, false);
         if d.points.len() >= 2 {
             draw_live_angle(frame, scene, d.points[d.points.len() - 2], last, target);
             draw_return_guide(frame, scene, d.points[0], target);
@@ -1373,10 +1424,10 @@ fn draw_keyboard_preview(frame: &mut Frame, scene: &Scene) {
             (a, b),
             side,
             None,
-            WALL_PREVIEW,
+            preview_color(&d.options),
             false,
         );
-        draw_rise_run(frame, scene, last, d.cursor);
+        draw_projections(frame, scene, last, d.cursor, false);
         if d.points.len() >= 2 {
             draw_live_angle(frame, scene, d.points[d.points.len() - 2], last, d.cursor);
             draw_return_guide(frame, scene, d.points[0], d.cursor);
