@@ -76,3 +76,48 @@ fn drawn_wraparound_garage_detaches_without_changing_first_floor() {
         }
     }
 }
+
+#[test]
+fn top_drawn_row_paints_in_front() {
+    use crate::layers::DragPos;
+    use sketch_core::geometry::Pt;
+    use sketch_core::model::Polygon;
+
+    let (mut app, _) = crate::App::boot(1.);
+    let top = [Pt::new(0., 0.), Pt::new(20., 0.)];
+    app.drawing.lines.push(
+        serde_json::from_value(serde_json::json!({
+            "id": 10, "start": top[0], "end": top[1]
+        }))
+        .unwrap(),
+    );
+    for (id, code, height) in [(11, "GLA1", 25.), (12, "DK", 14.)] {
+        let points = [top[0], top[1], Pt::new(20., height), Pt::new(0., height)];
+        let edges = Polygon::build_edges(&points, &app.drawing.lines);
+        app.drawing.polygons.push(
+            serde_json::from_value(serde_json::json!({
+                "id": id, "type": code, "points": points, "edges": edges
+            }))
+            .unwrap(),
+        );
+    }
+    app.ensure_area_layers();
+    let check = |app: &crate::App, id: i64, rgb: u32| {
+        let rows = app.layers.panel_rows();
+        let first = rows.iter().find_map(|r| r.area_poly_id.as_ref()).unwrap();
+        assert_eq!(first, &id.to_string());
+        let gates = app.layer_gates();
+        let d = &app.drawing;
+        assert!(gates.z_of(id) > gates.z_of(if id == 11 { 12 } else { 11 }));
+        assert_eq!(gates.z_of(10), gates.z_of(id));
+        let colors = crate::render::area_boundary_colors(d, &app.area_codes, &gates);
+        assert_eq!(colors[&10], crate::theme::hex(rgb));
+    };
+    check(&app, 12, 0xc05621);
+    let floor = app.drawing.polygons[0].layer_id.clone().unwrap();
+    let deck = app.drawing.polygons[1].layer_id.clone().unwrap();
+    let _ = app.update(Message::LayerPress(floor));
+    let _ = app.update(Message::LayerZoneHover(deck.clone(), DragPos::After));
+    let _ = app.update(Message::LayerDrop(deck, DragPos::After));
+    check(&app, 11, 0x2b6cb0);
+}

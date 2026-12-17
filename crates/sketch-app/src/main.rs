@@ -7832,9 +7832,18 @@ impl App {
                 .as_deref()
                 .filter(|id| self.layers.layer(id).is_some())
                 .unwrap_or(&default_id);
-            gates.z.insert(poly.id, rank_of(lid));
+            let rank = rank_of(lid);
+            gates.z.insert(poly.id, rank);
             if !self.layers.layer_visible(lid) {
                 gates.hidden.insert(poly.id);
+            } else {
+                // A shared wall may be stored on the lower of its two layers.
+                // Paint it with the front area so intervening fills cannot cover it.
+                for id in poly.edges.iter().filter_map(|edge| edge.line_id) {
+                    if let Some(z) = gates.z.get_mut(&id) {
+                        *z = (*z).max(rank);
+                    }
+                }
             }
             if self.layers.layer_locked(lid) {
                 gates.locked.insert(poly.id);

@@ -128,7 +128,9 @@ pub(crate) fn area_boundary_colors(
     gates: &crate::layers::LayerGates,
 ) -> HashMap<i64, Color> {
     let mut colors = HashMap::new();
-    for poly in d.polygons.iter().filter(|poly| gates.shows(poly.id)) {
+    // The drawing is stored back to front. Claim shared walls for the
+    // highest visible area with an outline, matching the Drawn list.
+    for poly in d.polygons.iter().rev().filter(|poly| gates.shows(poly.id)) {
         let Some(color) = area_outline(poly, area_definition(codes, poly)) else {
             continue;
         };
