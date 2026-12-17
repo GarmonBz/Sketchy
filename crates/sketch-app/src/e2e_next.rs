@@ -4998,6 +4998,38 @@ fn drawn_square_screen(w: f32, h: f32, pick: impl Fn(&crate::App) -> (f64, f64))
     (sx as f32, sy as f32)
 }
 
+#[test]
+fn sloped_wall_after_corner_drag() {
+    let ((qx, qy), foot) = drawn_square_wall_point(1400.0, 860.0, 0.25);
+    let ((x, y), _) = drawn_square_wall_point(1400.0, 860.0, 1.0);
+    let mut app = harness_next_at(iced::Size::new(1400.0, 860.0));
+    draw_closed_square(&mut app);
+    app.send(Message::Key(KeyCmd::Select));
+    app.send(Message::CanvasPress(qx, qy));
+    app.send(Message::CanvasDragEnd);
+    app.send(Message::CanvasPress(x, y));
+    app.send(Message::CanvasDrag(x, y + 3.0 * foot, false));
+    app.send(Message::CanvasDragEnd);
+    app.screenshot_in("e2e-next", "sloped-wall-guides");
+    let app = state(app);
+    let wall = &app.drawing.lines[0];
+    assert!(((wall.start.y - wall.end.y).abs() - 3.0).abs() < 0.01);
+}
+
+#[test]
+fn first_midpoint_drag_snaps_to_degrees_without_preselection() {
+    let ((mx, my), foot) = drawn_square_wall_point(1400.0, 860.0, 0.5);
+    let mut app = harness_next_at(iced::Size::new(1400.0, 860.0));
+    draw_closed_square(&mut app);
+    app.send(Message::Key(KeyCmd::Select));
+    app.send(Message::CanvasPress(mx, my));
+    app.send(Message::CanvasDrag(mx, my + 1.8 * foot, false));
+    app.send(Message::CanvasDragEnd);
+    app.screenshot_in("e2e-next", "selected-curve-guides");
+    let app = state(app);
+    assert!((app.drawing.lines[0].bow_angle.abs() - 75.0).abs() < 0.01);
+}
+
 /// Dragging the middle handle of a selected wall bows it, and the area follows.
 #[test]
 fn select_drag_on_the_curve_handle_bows_the_wall_across_sizes() {
@@ -5008,6 +5040,9 @@ fn select_drag_on_the_curve_handle_bows_the_wall_across_sizes() {
         draw_closed_square(&mut h_app);
         h_app.send(Message::Key(KeyCmd::Select));
         h_app.send(Message::CanvasPress(qx, qy));
+        h_app.send(Message::Ui(crate::ui::Msg::SetWallCurveMode(
+            crate::view_state::CurveMode::Height,
+        )));
         h_app.send(Message::CanvasDragEnd);
         h_app.send(Message::CanvasPress(mx, my));
         h_app.send(Message::CanvasDrag(mx, my + foot, false));

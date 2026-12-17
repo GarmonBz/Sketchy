@@ -138,7 +138,11 @@ pub(crate) fn area_boundary_colors(
 
 /// `colors.wallPreview = options.witnessCurveColor || …`.
 fn preview_color(options: &crate::options::Options) -> Color {
-    parse_hex(&options.witness_curve_color).unwrap_or(WALL_PREVIEW)
+    if options.witness_curve_color.eq_ignore_ascii_case("#22c55e") {
+        WALL_PREVIEW
+    } else {
+        parse_hex(&options.witness_curve_color).unwrap_or(WALL_PREVIEW)
+    }
 }
 
 /// `colors.vertex = options.witnessBaseColor || …`.
@@ -872,57 +876,49 @@ fn draw_curve_guides(frame: &mut Frame, scene: &Scene, line: &SketchLine) {
         &line_between(start, end),
         Stroke {
             line_dash: dashed(&[8.0, 6.0]),
-            ..Stroke::default().with_color(chord_color).with_width(1.25)
+            ..Stroke::default().with_color(chord_color).with_width(2.0)
         },
     );
-    frame.stroke(
-        &line_between(mid, apex),
-        Stroke {
-            line_dash: dashed(&[4.0, 4.0]),
-            ..Stroke::default().with_color(CURVE_GUIDE).with_width(1.25)
-        },
-    );
-    let radii = Path::new(|p| {
-        p.move_to(center);
-        p.line_to(start);
-        p.move_to(center);
-        p.line_to(end);
-    });
-    frame.stroke(
-        &radii,
-        Stroke::default()
-            .with_color(Color {
-                a: 0.72,
-                ..CURVE_GUIDE
-            })
-            .with_width(1.25),
-    );
-    let (tick_x, tick_y) = (apex.x - mid.x, apex.y - mid.y);
-    let tick_length = tick_x.hypot(tick_y);
-    if tick_length > 1.0 {
-        let (tx, ty) = (-tick_y / tick_length * 5.0, tick_x / tick_length * 5.0);
-        let ticks = Path::new(|p| {
-            p.move_to(Point::new(mid.x - tx, mid.y - ty));
-            p.line_to(Point::new(mid.x + tx, mid.y + ty));
-            p.move_to(Point::new(apex.x - tx, apex.y - ty));
-            p.line_to(Point::new(apex.x + tx, apex.y + ty));
-        });
+    let guide = Stroke::default()
+        .with_color(Color {
+            a: 0.78,
+            ..CURVE_GUIDE
+        })
+        .with_width(1.25);
+    for endpoint in [start, end] {
+        frame.stroke(&line_between(center, endpoint), guide);
+    }
+    // Translate the sagitta beyond one endpoint so shallow curves do not
+    // stack the chord, handle and height labels at the same point.
+    let span = start.distance(end);
+    if span < 1.0 {
+        return;
+    }
+    let tangent = Vector::new((end.x - start.x) / span, (end.y - start.y) / span);
+    let outward = if tangent.y.abs() > tangent.x.abs() {
+        tangent.y.signum()
+    } else {
+        tangent.x.signum()
+    };
+    let along = tangent * outward;
+    let base = if outward > 0.0 { end } else { start };
+    let foot = base + along * 16.0;
+    let tip = foot + Vector::new(apex.x - mid.x, apex.y - mid.y);
+    frame.stroke(&line_between(foot, tip), guide);
+    for point in [foot, tip] {
         frame.stroke(
-            &ticks,
-            Stroke::default()
-                .with_color(Color {
-                    a: 0.72,
-                    ..CURVE_GUIDE
-                })
-                .with_width(1.25),
+            &line_between(point - along * 5.0, point + along * 5.0),
+            guide,
         );
     }
-
+    let height_at =
+        foot + Vector::new((tip.x - foot.x) * 0.5, (tip.y - foot.y) * 0.5) + along * 17.0;
+    let normal = Vector::new(tangent.y, -tangent.x) * (bow.signum() as f32);
     let length = |v| scene.drawing.options.units.length(v);
     guide_label(
         frame,
         length(arc_length),
-        Point::new(apex.x, apex.y - 15.0),
+        apex + normal * 19.0,
         CURVE_GUIDE,
         CONSOLAS_BOLD,
         12.0,
@@ -931,24 +927,19 @@ fn draw_curve_guides(frame: &mut Frame, scene: &Scene, line: &SketchLine) {
     guide_label(
         frame,
         length(chord),
-        Point::new(mid.x, mid.y - 11.0),
+        mid - normal * 14.0,
         preview_color(&scene.drawing.options),
         CONSOLAS_BOLD,
         11.0,
         scene.text_zoom_floor > 0.0,
     );
-    let (rise_dx, rise_dy) = (apex.x - mid.x, apex.y - mid.y);
-    let rise_len = rise_dx.hypot(rise_dy).max(f32::EPSILON);
     guide_label(
         frame,
         length(rise),
-        Point::new(
-            (mid.x + apex.x) / 2.0 + (-rise_dy / rise_len) * 18.0,
-            (mid.y + apex.y) / 2.0 + (rise_dx / rise_len) * 18.0,
-        ),
+        height_at,
         CURVE_GUIDE,
-        CONSOLAS,
-        11.0,
+        CONSOLAS_BOLD,
+        12.0,
         scene.text_zoom_floor > 0.0,
     );
     guide_label(
@@ -1108,6 +1099,14 @@ fn draw_vertices(frame: &mut Frame, scene: &Scene) {
         } else {
             (4.0, vertex_color(&scene.drawing.options), 1.5)
         };
+        if i == 0 && scene.drawing.points.len() >= 3 {
+            frame.stroke(
+                &Path::circle(sp, 10.0),
+                Stroke::default().with_color(WALL_PREVIEW).with_width(2.0),
+            );
+            frame.fill(&Path::circle(sp, 3.5), WALL_PREVIEW);
+            continue;
+        }
         let circle = Path::circle(sp, r);
         frame.fill(&circle, fill);
         frame.stroke(
@@ -1125,7 +1124,7 @@ fn draw_projections(frame: &mut Frame, scene: &Scene, from: Pt, to: Pt, closing:
     let dx = (from.x - to.x).abs();
     let dy = (from.y - to.y).abs();
     // An axial segment already has its full length printed alongside it.
-    if dx < 0.01 || dy < 0.01 {
+    if !diagonal(from, to) {
         return;
     }
     let ink = if closing {
@@ -1224,6 +1223,9 @@ fn opposite_turns_have_supplementary_angles() {
 /// `drawLiveAngle` — the arc between the previous wall and the rubber band
 /// at the anchor, with the included angle.
 fn draw_live_angle(frame: &mut Frame, scene: &Scene, prev_w: Pt, anchor_w: Pt, target_w: Pt) {
+    if !diagonal(prev_w, anchor_w) && !diagonal(anchor_w, target_w) {
+        return;
+    }
     let (prev, anchor, target) = (
         scene.screen(prev_w),
         scene.screen(anchor_w),
@@ -1341,23 +1343,13 @@ fn draw_rubber_band(frame: &mut Frame, scene: &Scene, target: Pt) {
         },
     );
     if distance(last, target) > 0.3 {
-        let mut preview = d.points.clone();
-        preview.push(target);
-        let side = path_dimension_side(&preview, last, target, scene.placement);
-        draw_dimension(
-            frame,
-            scene,
-            (last, target),
-            (a, b),
-            side,
-            None,
-            preview_color(&d.options),
-            false,
-        );
+        preview_dimension(frame, scene, last, target);
         draw_projections(frame, scene, last, target, false);
         if d.points.len() >= 2 {
             draw_live_angle(frame, scene, d.points[d.points.len() - 2], last, target);
-            draw_return_guide(frame, scene, d.points[0], target);
+            if d.points.len() >= 3 {
+                draw_return_guide(frame, scene, d.points[0], target);
+            }
         }
     }
 }
@@ -1435,23 +1427,13 @@ fn draw_keyboard_preview(frame: &mut Frame, scene: &Scene) {
         },
     );
     if distance(last, d.cursor) > 0.3 {
-        let mut preview = d.points.clone();
-        preview.push(d.cursor);
-        let side = path_dimension_side(&preview, last, d.cursor, scene.placement);
-        draw_dimension(
-            frame,
-            scene,
-            (last, d.cursor),
-            (a, b),
-            side,
-            None,
-            preview_color(&d.options),
-            false,
-        );
+        preview_dimension(frame, scene, last, d.cursor);
         draw_projections(frame, scene, last, d.cursor, false);
         if d.points.len() >= 2 {
             draw_live_angle(frame, scene, d.points[d.points.len() - 2], last, d.cursor);
-            draw_return_guide(frame, scene, d.points[0], d.cursor);
+            if d.points.len() >= 3 {
+                draw_return_guide(frame, scene, d.points[0], d.cursor);
+            }
         }
     }
 }
@@ -1904,6 +1886,175 @@ fn edit_corner<'a>(
         .then_some((prev, anchor, target))
 }
 
+fn diagonal(a: Pt, b: Pt) -> bool {
+    (a.x - b.x).abs() >= 0.01 && (a.y - b.y).abs() >= 0.01
+}
+
+// Anchor the live dimension to the segment, clear of the pointer.
+fn preview_dimension(frame: &mut Frame, scene: &Scene, from: Pt, to: Pt) {
+    let (a, b) = (scene.screen(from), scene.screen(to));
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len = dx.hypot(dy);
+    if len < 1.0 {
+        return;
+    }
+    let ink = preview_color(&scene.drawing.options);
+    let sign = if dx < 0.0 { -1.0 } else { 1.0 };
+    let normal = Vector::new(dy * sign / len, -dx * sign / len);
+    let path = Path::new(|p| {
+        for q in [a, b] {
+            p.move_to(q + normal * 6.0);
+            p.line_to(q + normal * 16.0);
+        }
+        p.move_to(a + normal * 11.0);
+        p.line_to(b + normal * 11.0);
+    });
+    frame.stroke(
+        &path,
+        Stroke::default()
+            .with_color(Color { a: 0.65, ..ink })
+            .with_width(1.0),
+    );
+    frame.with_save(|f| {
+        f.translate(Vector::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5) + normal * 24.0);
+        f.rotate((dy * sign).atan2(dx * sign));
+        guide_label(
+            f,
+            scene.drawing.options.units.length(distance(from, to)),
+            Point::ORIGIN,
+            ink,
+            CONSOLAS_BOLD,
+            14.0,
+            true,
+        );
+    });
+}
+
+// On area selection, focus on one sloped edge to avoid duplicating guides
+// across parallel walls. Follow the moving corner when reshaping an area.
+fn area_guides(frame: &mut Frame, scene: &Scene) {
+    if scene.selection.polys.len() != 1 || !scene.filters[0] {
+        return;
+    }
+    let Some(poly) = scene
+        .drawing
+        .polygons
+        .iter()
+        .find(|p| scene.selection.is_poly_selected(p.id) && scene.gates.shows(p.id))
+    else {
+        return;
+    };
+    let pts = &poly.points;
+    let n = pts.len();
+    if n < 3 {
+        return;
+    }
+    let focus = match scene.drag {
+        Some(crate::view_state::Drag::Vertex {
+            handle: crate::handles::VertexHandle::AreaCorner { id, vertex },
+            ..
+        }) if *id == poly.id => Some(*vertex),
+        _ => None,
+    };
+    let mut longest = 0.0;
+    let mut edge = None;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        if focus.is_some_and(|v| v != i && v != j) || !diagonal(pts[i], pts[j]) {
+            continue;
+        }
+        let len = distance(pts[i], pts[j]);
+        if len > longest {
+            longest = len;
+            edge = Some((i, j));
+        }
+    }
+    if let Some((i, j)) = edge {
+        draw_projections(frame, scene, pts[i], pts[j], false);
+        if focus == Some(i) {
+            draw_live_angle(frame, scene, pts[(j + 1) % n], pts[j], pts[i]);
+        } else {
+            draw_live_angle(frame, scene, pts[(i + n - 1) % n], pts[i], pts[j]);
+        }
+    }
+}
+
+#[test]
+fn square_walls_skip_slope_guides_despite_rounding_noise() {
+    let a = Pt::new(0.0, 0.0);
+    assert!(!diagonal(a, Pt::new(30.0, 1e-10)));
+    assert!(!diagonal(a, Pt::new(0.0, -20.0)));
+    assert!(diagonal(a, Pt::new(-26.59, 4.68)));
+}
+
+fn draw_vertex_preview(frame: &mut Frame, scene: &Scene) {
+    use crate::handles::VertexHandle;
+    let Some(crate::view_state::Drag::Vertex { handle, origin, .. }) = scene.drag else {
+        return;
+    };
+    if !scene.drag_moved {
+        return;
+    }
+    let old = scene.screen(Pt::new(origin.x, origin.y));
+    let current = match *handle {
+        VertexHandle::WallEnd { id, start } => scene
+            .drawing
+            .lines
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| if start { l.start } else { l.end }),
+        VertexHandle::AreaCorner { id, vertex } => scene
+            .drawing
+            .polygons
+            .iter()
+            .find(|p| p.id == id)
+            .and_then(|p| p.points.get(vertex).copied()),
+    };
+    let Some(at) = current else { return };
+    let now = scene.screen(at);
+    for l in &scene.drawing.lines {
+        if !scene.gates.shows(l.id)
+            || !scene.filters[if l.kind == WallType::Exterior { 1 } else { 2 }]
+        {
+            continue;
+        }
+        let start = distance(at, l.start) < 0.001;
+        if !start && distance(at, l.end) >= 0.001 {
+            continue;
+        }
+        for (pt, stroke) in [
+            (
+                old,
+                Stroke::default().with_color(dim_label()).with_width(1.2),
+            ),
+            (
+                now,
+                Stroke {
+                    line_dash: dashed(&[6.0, 4.0]),
+                    ..Stroke::default().with_color(WALL_ACTIVE).with_width(3.0)
+                },
+            ),
+        ] {
+            let (a, b) = if start {
+                (pt, scene.screen(l.end))
+            } else {
+                (scene.screen(l.start), pt)
+            };
+            if a.distance(b) < 1.0 {
+                continue;
+            }
+            frame.stroke(
+                &Path::new(|p| {
+                    p.move_to(a);
+                    trace_arc(p, a, b, l.bow_angle);
+                }),
+                stroke,
+            );
+        }
+    }
+    frame.fill(&Path::circle(now, 5.0), CURVE_GUIDE);
+}
+
 fn draw_edit_measurements(frame: &mut Frame, scene: &Scene) {
     let d = scene.drawing;
     if d.pen_down || !(scene.select_mode || scene.curve_tool || scene.curve_drag.is_some()) {
@@ -1914,6 +2065,9 @@ fn draw_edit_measurements(frame: &mut Frame, scene: &Scene) {
     } else if scene.selection.lines.len() == 1 {
         *scene.selection.lines.iter().next().unwrap()
     } else {
+        if scene.selection.lines.is_empty() {
+            area_guides(frame, scene);
+        }
         return;
     };
     let Some(line) = d.lines.iter().find(|l| l.id == id) else {
@@ -1939,85 +2093,14 @@ fn draw_edit_measurements(frame: &mut Frame, scene: &Scene) {
         (line.start, line.end)
     };
     draw_projections(frame, scene, a, b, false);
-    let mut units = d.options.units.clone();
-    units.decimal_precision = units.decimal_precision.min(0.01);
-    units.strip_trailing_zeroes = false;
-    let length = |v| units.length(v);
-    let mut fields = vec![];
-    let mut wall_length = chord;
-    if let Some(m) = curve_metrics(line) {
+    if line.bow_angle.abs() > 0.001 {
         draw_curve_guides(frame, scene, line);
-        let angle = line.bow_angle.abs().min(MAX_BOW_ANGLE);
-        wall_length = m.radius * angle.to_radians();
-        fields.extend([
-            format!("Chord {}", length(chord)),
-            format!(
-                "Height {}",
-                length(chord * 0.5 * (angle.to_radians() * 0.25).tan())
-            ),
-            format!("Radius {}", length(m.radius)),
-            format!("Arc {angle:.1}°"),
-        ]);
+        return;
     }
-    let mut values = vec![
-        format!("Length {}", length(wall_length)),
-        format!("Rise {}", length((a.y - b.y).abs())),
-        format!("Run {}", length((a.x - b.x).abs())),
-    ];
     if let Some((prev, anchor, target)) =
         edit_corner(walls(), line, reverse).or_else(|| edit_corner(walls(), line, !reverse))
     {
         draw_live_angle(frame, scene, prev, anchor, target);
-        let heading = |p: Pt| (p.y - anchor.y).atan2(p.x - anchor.x);
-        let [inside, turn] = angle_sweeps(heading(target) - heading(prev));
-        values.push(format!("Primary {:.1}°", turn.abs().to_degrees()));
-        values.push(format!("Interior {:.1}°", inside.abs().to_degrees()));
-    } else {
-        values.push(format!(
-            "Heading {:.1}°",
-            (b.y - a.y).atan2(b.x - a.x).to_degrees().rem_euclid(360.0)
-        ));
-    }
-    values.extend(fields);
-    // Wrap at field boundaries and keep the strip away from the edited endpoint.
-    let mut rows = vec![String::new()];
-    for value in values {
-        let row = rows.last_mut().unwrap();
-        if row.is_empty() {
-            *row = value;
-        } else if (row.chars().count() + value.chars().count() + 3) as f32 * 8.0
-            > frame.width() - 48.0
-        {
-            rows.push(value);
-        } else {
-            row.push_str("   ");
-            row.push_str(&value);
-        }
-    }
-    let height = rows.len() as f32 * 19.0 + 8.0;
-    let y = if scene.screen(b).y < height + 55.0 {
-        frame.height() - height - 12.0
-    } else {
-        30.0
-    };
-    for (i, row) in rows.into_iter().enumerate() {
-        let width = row.chars().count() as f32 * 8.0 + 20.0;
-        let x = frame.width() * 0.5;
-        let top = y + i as f32 * 19.0;
-        frame.fill_rectangle(
-            Point::new(x - width * 0.5, top),
-            Size::new(width, 20.0),
-            Color::from_rgba(0.07, 0.13, 0.21, 0.94),
-        );
-        guide_label(
-            frame,
-            row,
-            Point::new(x, top + 10.0),
-            Color::WHITE,
-            CONSOLAS_BOLD,
-            13.0,
-            false,
-        );
     }
 }
 
@@ -2780,6 +2863,7 @@ pub fn draw_scene_overlay(frame: &mut Frame, scene: &Scene, w: f32, h: f32) {
     draw_edit_measurements(frame, scene);
     draw_selected_geometry(frame, scene);
     draw_transform_handles(frame, scene);
+    draw_vertex_preview(frame, scene);
     // The Set Scale / Orient Guide point markers draw on top
     // (`drawScalePoints`, canvas-engine.js:3138).
     draw_scale_points(frame, scene);

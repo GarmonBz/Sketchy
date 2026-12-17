@@ -3885,6 +3885,24 @@ impl App {
                             );
                             self.sync_edit_tools();
                         }
+                        // A first press on the midpoint can bow a wall immediately.
+                        // Elsewhere the usual selection move still owns the drag.
+                        if let Some(selection::Hit::Line(id)) = hit {
+                            if self.selection.lines.len() == 1
+                                && self.drawing.lines.iter().any(|l| {
+                                    l.id == id
+                                        && sketch_core::geometry::distance(l.start, l.end)
+                                            > handle_tolerance * 3.0
+                                        && sketch_core::geometry::distance(
+                                            world,
+                                            drawing::curve_handle(l),
+                                        ) <= handle_tolerance
+                                })
+                            {
+                                self.start_curve_drag(id, world);
+                                return Task::none();
+                            }
+                        }
                         let (bx, by) = self.selection_bounds();
                         self.view
                             .drag_start_move(w, view_state::World { x: bx, y: by });
@@ -4085,10 +4103,13 @@ impl App {
                             let normal = (world.x - mid.0) * (-dy / chord)
                                 + (world.y - mid.1) * (dx / chord);
                             let delta = normal - start_pointer_normal;
-                            let delta = self
-                                .view
-                                .edit_grid()
-                                .map_or(delta, |pitch| drawing::js_round(delta / pitch) * pitch);
+                            let pitch = self.view.edit_grid();
+                            let degrees = self.view.curve_mode == view_state::CurveMode::Degree;
+                            let delta = if degrees {
+                                delta
+                            } else {
+                                pitch.map_or(delta, |p| drawing::js_round(delta / p) * p)
+                            };
                             let threshold = drawing::Drawing::tolerance(1.0, self.view.zoom);
                             if self.drag_banked || delta.abs() > threshold {
                                 if !self.drag_banked {
@@ -4097,6 +4118,13 @@ impl App {
                                 }
                                 let bow = 4.0
                                     * (2.0 * (start_arc_height + delta)).atan2(chord).to_degrees();
+                                let bow = if degrees && pitch.is_some() {
+                                    let initial =
+                                        4.0 * (2.0 * start_arc_height).atan2(chord).to_degrees();
+                                    initial + ((bow - initial) / 15.0).round() * 15.0
+                                } else {
+                                    bow
+                                };
                                 self.drawing.set_line_bow(line_id, bow);
                             }
                         }
