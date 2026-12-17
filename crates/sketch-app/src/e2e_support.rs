@@ -1,5 +1,7 @@
 //! Shared headless end-to-end test harness (`iced_test::Emulator`).
 
+mod attached_areas;
+
 use crate::{program, App, Message};
 
 use iced_test::emulator::{self, Emulator, Mode};

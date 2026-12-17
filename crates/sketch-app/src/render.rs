@@ -100,6 +100,28 @@ pub(crate) fn wall_ink(d: &Drawing, line: &SketchLine, area_color: Option<Color>
         .unwrap_or_else(|| wall_color(&d.options, ext))
 }
 
+// Keep document colours and inspector swatches unchanged. Open walls and
+// undefined outlines can inherit near-black ink from drawing preferences.
+fn canvas_wall_ink(d: &Drawing, line: &SketchLine, area_color: Option<Color>) -> Color {
+    let ink = wall_ink(d, line, area_color);
+    if area_color.is_some()
+        || crate::canvas_theme::current() == crate::canvas_theme::CanvasTheme::Light
+    {
+        return ink;
+    }
+    let luma = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b;
+    if luma < 0.25 {
+        Color {
+            a: ink.a,
+            ..hex(0x8598AD)
+        }
+    } else if ink == WALL_EXT {
+        hex(0x548FCA)
+    } else {
+        ink
+    }
+}
+
 pub(crate) fn area_boundary_colors(
     d: &Drawing,
     codes: &[AreaCode],
@@ -650,7 +672,8 @@ fn line_prep(scene: &Scene) -> LinePrep {
 fn draw_lines(frame: &mut Frame, scene: &Scene, only_rank: Option<usize>, prep: &LinePrep) {
     let d = scene.drawing;
     let in_rank = |id: i64| only_rank.is_none_or(|rank| scene.gates.z_of(id) == rank);
-    let ink = |line: &SketchLine| wall_ink(d, line, prep.boundary_colors.get(&line.id).copied());
+    let ink =
+        |line: &SketchLine| canvas_wall_ink(d, line, prep.boundary_colors.get(&line.id).copied());
     let covered = &prep.covered;
     let solids = &prep.solids;
     if let Some(solids) = &solids {
@@ -2678,6 +2701,30 @@ mod curve_tests {
     }
 
     use super::*;
+
+    #[test]
+    fn unassigned_wall_contrast_is_canvas_only() {
+        use crate::canvas_theme::{self, CanvasTheme};
+        let was = canvas_theme::current();
+        let mut d = Drawing::default();
+        let mut line = bowed(0.);
+        line.color = Some("#2B6CB0".into());
+        d.options.exterior_color = "#1A202C".into();
+        for theme in [CanvasTheme::Dark, CanvasTheme::Blue] {
+            canvas_theme::set(theme);
+            assert_eq!(canvas_wall_ink(&d, &line, None), hex(0x8598AD));
+            assert_eq!(wall_ink(&d, &line, None), hex(0x1A202C));
+            assert_eq!(canvas_wall_ink(&d, &line, Some(WALL_EXT)), WALL_EXT);
+        }
+        canvas_theme::set(CanvasTheme::Light);
+        assert_eq!(canvas_wall_ink(&d, &line, None), hex(0x1A202C));
+        canvas_theme::set(CanvasTheme::Dark);
+        d.options.exterior_color = "#2B6CB0".into();
+        assert_eq!(canvas_wall_ink(&d, &line, None), hex(0x548FCA));
+        line.color = Some("#FF8800".into());
+        assert_eq!(canvas_wall_ink(&d, &line, None), hex(0xFF8800));
+        canvas_theme::set(was);
+    }
 
     fn bowed(bow: f64) -> SketchLine {
         SketchLine {
