@@ -757,7 +757,9 @@ fn draw_lines(frame: &mut Frame, scene: &Scene, only_rank: Option<usize>, prep: 
         let is_curve_drag = scene.curve_drag == Some((line.id, true));
         let color = if active {
             WALL_ACTIVE
-        } else if curve_target {
+        } else if curve_target
+            || (selected && scene.select_mode && scene.selection.lines.len() == 1)
+        {
             preview_color(&scene.drawing.options)
         } else {
             ink(line)
@@ -834,11 +836,13 @@ fn draw_lines(frame: &mut Frame, scene: &Scene, only_rank: Option<usize>, prep: 
                 Stroke::default().with_color(hex(0xECFDF5)).with_width(1.0),
             );
         }
-        if !is_curve_drag {
+        if !(selected
+            && scene.selection.lines.len() == 1
+            && (scene.select_mode || scene.curve_tool)
+            && curve_metrics(line).is_some())
+            && !is_curve_drag
+        {
             draw_line_dimension(frame, scene, line, color, covered, active);
-        }
-        if is_curve_drag {
-            draw_curve_guides(frame, scene, line);
         }
     }
 }
@@ -1136,13 +1140,30 @@ fn draw_projections(frame: &mut Frame, scene: &Scene, from: Pt, to: Pt, closing:
         } else {
             (a.x, b.x, b.y, frame.height(), dx)
         };
-        let sign = if base + 76.0 > limit && base > 76.0 {
-            -1.0
+        let (base, sign) = if !scene.drawing.pen_down {
+            // Outside the selected wall, independent of which end was clicked.
+            let (low, high) = if vertical {
+                (a.x.min(b.x), a.x.max(b.x))
+            } else {
+                (a.y.min(b.y), a.y.max(b.y))
+            };
+            if (vertical && high + 68.0 < limit) || low < 68.0 {
+                (high, 1.0)
+            } else {
+                (low, -1.0)
+            }
         } else {
-            1.0
+            (
+                base,
+                if base + 76.0 > limit && base > 76.0 {
+                    -1.0
+                } else {
+                    1.0
+                },
+            )
         };
         let point = |along, extra| {
-            let cross = base + sign * (offset + extra);
+            let cross = base + sign * (if scene.drawing.pen_down { offset } else { 46.0 } + extra);
             if vertical {
                 Point::new(cross, along)
             } else {
@@ -1848,6 +1869,155 @@ fn draw_areas(frame: &mut Frame, scene: &Scene, only_rank: Option<usize>) {
         if defined {
             draw_area_labels(frame, scene, poly);
         }
+    }
+}
+
+/// Prefer the preceding segment, but support reversed walls and open ends.
+fn edit_corner<'a>(
+    lines: impl IntoIterator<Item = &'a SketchLine>,
+    line: &SketchLine,
+    move_start: bool,
+) -> Option<(Pt, Pt, Pt)> {
+    let (anchor, target) = if move_start {
+        (line.end, line.start)
+    } else {
+        (line.start, line.end)
+    };
+    let mut candidates = lines
+        .into_iter()
+        .filter(|other| other.id != line.id)
+        .filter_map(|other| {
+            if distance(other.end, anchor) < 0.001 {
+                Some(other.start)
+            } else if distance(other.start, anchor) < 0.001 {
+                Some(other.end)
+            } else {
+                None
+            }
+        })
+        .filter(|p| distance(*p, anchor) > 0.001 && distance(*p, target) > 0.001);
+    let prev = candidates.next()?;
+    // At a junction there is no unambiguous reference wall.
+    candidates
+        .next()
+        .is_none()
+        .then_some((prev, anchor, target))
+}
+
+fn draw_edit_measurements(frame: &mut Frame, scene: &Scene) {
+    let d = scene.drawing;
+    if d.pen_down || !(scene.select_mode || scene.curve_tool || scene.curve_drag.is_some()) {
+        return;
+    }
+    let id = if let Some((id, _)) = scene.curve_drag {
+        id
+    } else if scene.selection.lines.len() == 1 {
+        *scene.selection.lines.iter().next().unwrap()
+    } else {
+        return;
+    };
+    let Some(line) = d.lines.iter().find(|l| l.id == id) else {
+        return;
+    };
+    let chord = distance(line.start, line.end);
+    let visible = |wall: &SketchLine| {
+        scene.gates.shows(wall.id)
+            && scene.filters[if wall.kind == WallType::Exterior {
+                1
+            } else {
+                2
+            }]
+    };
+    let walls = || d.lines.iter().filter(|w| visible(w));
+    if chord < 0.001 || !visible(line) {
+        return;
+    }
+    let reverse = scene.selection.active_endpoint == Some((id, true));
+    let (a, b) = if reverse {
+        (line.end, line.start)
+    } else {
+        (line.start, line.end)
+    };
+    draw_projections(frame, scene, a, b, false);
+    let mut units = d.options.units.clone();
+    units.decimal_precision = units.decimal_precision.min(0.01);
+    units.strip_trailing_zeroes = false;
+    let length = |v| units.length(v);
+    let mut fields = vec![];
+    let mut wall_length = chord;
+    if let Some(m) = curve_metrics(line) {
+        draw_curve_guides(frame, scene, line);
+        let angle = line.bow_angle.abs().min(MAX_BOW_ANGLE);
+        wall_length = m.radius * angle.to_radians();
+        fields.extend([
+            format!("Chord {}", length(chord)),
+            format!(
+                "Height {}",
+                length(chord * 0.5 * (angle.to_radians() * 0.25).tan())
+            ),
+            format!("Radius {}", length(m.radius)),
+            format!("Arc {angle:.1}°"),
+        ]);
+    }
+    let mut values = vec![
+        format!("Length {}", length(wall_length)),
+        format!("Rise {}", length((a.y - b.y).abs())),
+        format!("Run {}", length((a.x - b.x).abs())),
+    ];
+    if let Some((prev, anchor, target)) =
+        edit_corner(walls(), line, reverse).or_else(|| edit_corner(walls(), line, !reverse))
+    {
+        draw_live_angle(frame, scene, prev, anchor, target);
+        let heading = |p: Pt| (p.y - anchor.y).atan2(p.x - anchor.x);
+        let [inside, turn] = angle_sweeps(heading(target) - heading(prev));
+        values.push(format!("Primary {:.1}°", turn.abs().to_degrees()));
+        values.push(format!("Interior {:.1}°", inside.abs().to_degrees()));
+    } else {
+        values.push(format!(
+            "Heading {:.1}°",
+            (b.y - a.y).atan2(b.x - a.x).to_degrees().rem_euclid(360.0)
+        ));
+    }
+    values.extend(fields);
+    // Wrap at field boundaries and keep the strip away from the edited endpoint.
+    let mut rows = vec![String::new()];
+    for value in values {
+        let row = rows.last_mut().unwrap();
+        if row.is_empty() {
+            *row = value;
+        } else if (row.chars().count() + value.chars().count() + 3) as f32 * 8.0
+            > frame.width() - 48.0
+        {
+            rows.push(value);
+        } else {
+            row.push_str("   ");
+            row.push_str(&value);
+        }
+    }
+    let height = rows.len() as f32 * 19.0 + 8.0;
+    let y = if scene.screen(b).y < height + 55.0 {
+        frame.height() - height - 12.0
+    } else {
+        30.0
+    };
+    for (i, row) in rows.into_iter().enumerate() {
+        let width = row.chars().count() as f32 * 8.0 + 20.0;
+        let x = frame.width() * 0.5;
+        let top = y + i as f32 * 19.0;
+        frame.fill_rectangle(
+            Point::new(x - width * 0.5, top),
+            Size::new(width, 20.0),
+            Color::from_rgba(0.07, 0.13, 0.21, 0.94),
+        );
+        guide_label(
+            frame,
+            row,
+            Point::new(x, top + 10.0),
+            Color::WHITE,
+            CONSOLAS_BOLD,
+            13.0,
+            false,
+        );
     }
 }
 
@@ -2607,6 +2777,7 @@ pub fn draw_scene_overlay(frame: &mut Frame, scene: &Scene, w: f32, h: f32) {
     }
     draw_chains(frame, scene);
     draw_measure(frame, scene);
+    draw_edit_measurements(frame, scene);
     draw_selected_geometry(frame, scene);
     draw_transform_handles(frame, scene);
     // The Set Scale / Orient Guide point markers draw on top
@@ -2797,6 +2968,55 @@ mod curve_tests {
             dimension_anchor: None,
             extra: Default::default(),
         }
+    }
+
+    #[test]
+    fn clicking_a_straight_wall_reports_the_corner_against_a_curved_neighbor() {
+        let mut wall = bowed(0.0);
+        wall.start = Pt::new(0.0, 0.0);
+        wall.end = Pt::new(-26.59, 4.68);
+        let mut arc = bowed(120.0);
+        arc.id = 2;
+        arc.start = wall.start;
+        arc.end = Pt::new(11.95, -24.67);
+        let lines = [wall.clone(), arc];
+        let mut sel = crate::selection::Selection::default();
+        crate::selection::select_at(
+            &mut sel,
+            Pt::new(-20.0, 3.52),
+            &lines,
+            &[],
+            1.0,
+            false,
+            &|_| true,
+        );
+        assert_eq!(sel.lines.len(), 1);
+        let (id, reverse) = sel.active_endpoint.unwrap();
+        assert_eq!(id, wall.id);
+        let (prev, anchor, target) = super::edit_corner(&lines, &wall, reverse).unwrap();
+        let heading = |p: Pt| (p.y - anchor.y).atan2(p.x - anchor.x);
+        let [inside, turn] = super::angle_sweeps(heading(target) - heading(prev));
+        assert!((inside.abs().to_degrees() - 125.8).abs() < 0.1);
+        assert!((turn.abs().to_degrees() - 54.2).abs() < 0.1);
+    }
+
+    #[test]
+    fn edit_reference_tracks_the_fixed_endpoint_and_skips_junctions() {
+        let wall = bowed(0.0);
+        let mut neighbor = bowed(0.0);
+        neighbor.id = 2;
+        neighbor.end = wall.start;
+        neighbor.start = Pt::new(-11.0, 9.0);
+        let mut lines = vec![wall.clone(), neighbor.clone()];
+        assert_eq!(
+            super::edit_corner(&lines, &wall, false),
+            Some((neighbor.start, wall.start, wall.end))
+        );
+        assert!(super::edit_corner(&lines, &wall, true).is_none());
+        neighbor.id = 3;
+        neighbor.start = Pt::new(-11.0, -9.0);
+        lines.push(neighbor);
+        assert!(super::edit_corner(&lines, &wall, false).is_none());
     }
 
     #[test]
