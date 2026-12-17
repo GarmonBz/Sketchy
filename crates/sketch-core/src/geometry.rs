@@ -455,6 +455,62 @@ impl GeometryEngine {
         snap_pos
     }
 
+    /// CTRL+Arrow fallback: the cursor keeps its column (up/down) or row
+    /// (left/right) and moves to be level with the nearest endpoint lying
+    /// ahead in `direction` (0 up, 90 right, 180 down, 270 left, as in
+    /// `find_alignment`). `None` when no endpoint lies that way.
+    pub fn find_level_endpoint(
+        &self,
+        current_pos: Pt,
+        all_lines: &[Line],
+        direction: f64,
+    ) -> Option<Pt> {
+        let mut nearest = f64::INFINITY;
+        let mut snap_pos = None;
+        for pt in all_lines.iter().flat_map(|l| [l.start, l.end]) {
+            let (ahead, target) = if direction == 0.0 {
+                (
+                    pt.y - current_pos.y,
+                    Pt {
+                        x: current_pos.x,
+                        y: pt.y,
+                    },
+                )
+            } else if direction == 180.0 {
+                (
+                    current_pos.y - pt.y,
+                    Pt {
+                        x: current_pos.x,
+                        y: pt.y,
+                    },
+                )
+            } else if direction == 90.0 {
+                (
+                    pt.x - current_pos.x,
+                    Pt {
+                        x: pt.x,
+                        y: current_pos.y,
+                    },
+                )
+            } else if direction == 270.0 {
+                (
+                    current_pos.x - pt.x,
+                    Pt {
+                        x: pt.x,
+                        y: current_pos.y,
+                    },
+                )
+            } else {
+                return None;
+            };
+            if ahead > 0.1 && ahead < nearest {
+                nearest = ahead;
+                snap_pos = Some(target);
+            }
+        }
+        snap_pos
+    }
+
     /// CTRL+SHIFT+Arrow: Find alignment with the closest line that intersects
     /// the cursor's path.
     pub fn find_intersecting_alignment(
