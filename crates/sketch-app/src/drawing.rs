@@ -1532,8 +1532,10 @@ impl Drawing {
                     snap_dir,
                 )
             } else {
+                let lines = geometry_lines(&self.lines);
                 self.geo
-                    .find_alignment(self.cursor, &geometry_lines(&self.lines), snap_dir)
+                    .find_alignment(self.cursor, &lines, snap_dir)
+                    .or_else(|| self.geo.find_level_endpoint(self.cursor, &lines, snap_dir))
             };
             if let Some(pos) = snapped {
                 new_pos = pos;
@@ -2230,6 +2232,36 @@ mod tests {
         assert_eq!(clean_coord(24.1422), 24.1422);
         assert_eq!(clean_coord(0.00001), 0.0);
         assert_eq!(clean_coord(-0.0), 0.0);
+    }
+
+    #[test]
+    fn ctrl_arrow_jumps_level_with_the_nearest_endpoint() {
+        // 10 Down Enter, 20 Right Enter, then Ctrl+Up: no endpoint shares the
+        // cursor's column, so the jump keeps X and rises to the Y of the
+        // nearest endpoint above (the first wall's start), 10 ft away.
+        let mut d = Drawing::default();
+        let c = ctx(WallType::Exterior);
+        d.click(w(300.0, 300.0), c);
+        let start = d.cursor;
+        for (digits, key) in [(["1", "0"], "ArrowDown"), (["2", "0"], "ArrowRight")] {
+            for k in digits {
+                assert!(d.buffer_key(k, c));
+            }
+            assert!(d.arrow_move(key, false, false, c));
+            assert!(d.enter_key(c));
+        }
+        assert_eq!(d.lines.len(), 2);
+        assert_eq!(d.cursor, Pt::new(start.x + 20.0, start.y - 10.0));
+        assert!(d.arrow_move("ArrowUp", true, false, c));
+        assert_eq!(
+            d.cursor,
+            Pt::new(start.x + 20.0, start.y),
+            "level with the first wall"
+        );
+        // Enter commits the third wall (10 ft up, closing the open side).
+        assert!(d.enter_key(c));
+        assert_eq!(d.lines.len(), 3);
+        assert_eq!(d.lines[2].end, Pt::new(start.x + 20.0, start.y));
     }
 
     #[test]
