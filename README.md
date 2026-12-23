@@ -1,6 +1,6 @@
 # Sketchy
 
-[What changed in 0.5.1](docs/RELEASE_0.5.1.md)
+[What changed in 0.5.2](docs/RELEASE_0.5.2.md)
 
 A cross-platform floor-plan sketching program for appraisers: draw walls to scale,
 define areas, and get living-area and building-area calculations.

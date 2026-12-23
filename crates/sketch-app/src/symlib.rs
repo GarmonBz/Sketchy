@@ -688,10 +688,10 @@ mod tests {
     fn library_loads_from_the_external_file_with_the_originals_index() {
         let lib = library();
         let ix = lib.as_ref().as_ref().expect("assets/symbols.json loads");
-        assert_eq!(ix.library.symbols.len(), 503);
+        assert_eq!(ix.library.symbols.len(), 513);
         assert_eq!(ix.categories.len(), 18);
         assert_eq!(ix.categories[0].key, "caddillo-doors-windows");
-        assert_eq!(ix.categories[0].items.len(), 24);
+        assert_eq!(ix.categories[0].items.len(), 34);
         assert!(ix
             .categories
             .iter()

@@ -237,7 +237,9 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("test.sqlite");
         let db = Connection::open(&path).unwrap();
-        assert!(read(&path).unwrap_err().contains("Expected .sketchie store"));
+        assert!(read(&path)
+            .unwrap_err()
+            .contains("Expected .sketchie store"));
         db.execute_batch(SCHEMA).unwrap();
         db.execute_batch("CREATE VIEW unsafe_view AS SELECT key FROM meta")
             .unwrap();

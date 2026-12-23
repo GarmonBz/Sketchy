@@ -11,8 +11,8 @@
 //! * A reflection reverses handedness, so every signed bow angle is negated —
 //!   otherwise a curved wall's arc jumps to the wrong side of its chord.
 //!
-//! Text, symbols and area label positions do not exist in this port yet, so
-//! their rotations are absent rather than approximated.
+//! Symbols mirror in place. Hosted openings use their wall's local axes so
+//! changing the swing keeps the opening attached and aligned with its wall.
 
 use std::collections::HashSet;
 
@@ -177,9 +177,31 @@ pub fn rotate_selected(d: &mut Drawing, sel: &Selection, degrees: f64) -> bool {
     true
 }
 
-/// `flipSelectedAreas(axis)`: mirror the selected areas (and the walls that
-/// bound them) about the selection's centre, reversing every bow.
+/// Mirror selected symbols in place, and selected areas (and their boundary
+/// walls) about the area's selection centre, reversing every bow.
 pub fn flip_selected(d: &mut Drawing, sel: &Selection, axis: Axis) -> bool {
+    let mut changed = false;
+    for symbol in d.symbols.iter_mut().filter(|s| sel.symbols.contains(&s.id)) {
+        symbol.flip_h = !symbol.flip_h;
+        symbol.rotation = if symbol.wall_id.is_some() {
+            // A wall-hosted symbol must remain parallel to its wall. Flipping
+            // its local Y axis also changes the explicitly chosen wall side.
+            symbol.wall_side_explicit = true;
+            if axis == Axis::Vertical {
+                symbol.wall_side_flip = !symbol.wall_side_flip;
+                symbol.rotation + 180.0
+            } else {
+                symbol.rotation
+            }
+        } else {
+            match axis {
+                Axis::Horizontal => -symbol.rotation,
+                Axis::Vertical => 180.0 - symbol.rotation,
+            }
+        };
+        symbol.rotation = symbol.rotation.rem_euclid(360.0);
+        changed = true;
+    }
     let selected: Vec<usize> = d
         .polygons
         .iter()
@@ -188,10 +210,10 @@ pub fn flip_selected(d: &mut Drawing, sel: &Selection, axis: Axis) -> bool {
         .map(|(i, _)| i)
         .collect();
     if selected.is_empty() {
-        return false;
+        return changed;
     }
     let Some(model) = selected_model(d, sel) else {
-        return false;
+        return changed;
     };
     let c = model.center;
     // The walls that bound the selected areas.
