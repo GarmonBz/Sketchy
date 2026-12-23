@@ -375,7 +375,7 @@ fn vertex_at(data: &[u8], at: usize) -> Option<(AxfVertex, usize)> {
     );
     // Header records of the same shape hold denormal junk where x/y would be.
     let sane = |v: f64| v == 0.0 || (v.abs() > 1e-6 && v.abs() < 1e7);
-    if !(sane(x) && sane(y)) || !(0.0..=1.0).contains(&side) {
+    if !(sane(x) && sane(y) && (0.0..=1.0).contains(&side)) {
         return None;
     }
     if !(0.0..100.0).contains(&w1) || !(0.0..100.0).contains(&w2) {

@@ -1,5 +1,24 @@
 # Sketch Rust — STATUS ledger
 
+0.5.2 fixes Sketchy issues #24 and #25. The desktop canvas gains 44 logical
+pixels of height by removing its status row; Ready, drawing guidance, the
+pen-up indicator, page/zoom and selected-area totals use the existing tool
+dock. Long guidance has a tooltip. Both right-click symbol flips now work,
+bank an undo step and survive save/reopen. Free symbols reflect across canvas
+axes; hosted openings reflect across local wall axes and retain the explicit
+side choice when following wall edits. The catalog adds left/right swing
+doors in 26, 28, 30, 32 and 36 in (513 symbols), preserving the existing
+definitions, favorites and aliases. Curation regenerates both hands. Release
+notes are in `docs/RELEASE_0.5.2.md`.
+Gate (Windows, software renderer): `cargo test --workspace
+--no-default-features --offline --locked -- --test-threads=1` — 846 passed,
+0 failed, 3 ignored. After equivalent Boolean-expression lint cleanups,
+`cargo clippy --workspace --all-targets --no-default-features --offline
+--locked -- -D warnings` and `cargo fmt --all --check` are clean. Reviewed
+headless screenshots at 1920 px desktop and 1100 px Touch widths, plus the
+door picker. Curation is idempotent and preserves all existing definitions,
+favorites and aliases. No native-window smoke or installer build was run.
+
 0.3.22 saves tape measurements with the sketch (user's choice after 0.3.21).
 Each page keeps its own in a new `tapeMeasurements` key, written only when there
 are some; a line still being taped is saved once it has two points. `.skx` and

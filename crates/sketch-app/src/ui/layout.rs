@@ -18,7 +18,6 @@ pub const COMPACT_SHEET_H: f32 = 360.0;
 /// Wide desktop workspace metrics in logical pixels (Sketchie 0.5).
 pub const DOC_BAR_H: f32 = 56.0;
 pub const VIEW_ROW_H: f32 = 48.0;
-pub const STATUS_STRIP_H: f32 = 44.0;
 pub const DOCK_H: f32 = 78.0;
 pub const PINNED_INSERT_W: f32 = 408.0;
 
@@ -171,7 +170,7 @@ pub fn canvas_rect_next_with_right(
             let x = ledger_w.clamp(0.0, window_w.max(0.0));
             let y = DOC_BAR_H + VIEW_ROW_H;
             let dock_top = (window_h - DOCK_H).max(y);
-            let bottom = (dock_top - STATUS_STRIP_H).max(y);
+            let bottom = dock_top;
             let right = right_w.clamp(0.0, (window_w - x).max(0.0));
             Rectangle::new(
                 iced::Point::new(x, y),
@@ -263,15 +262,13 @@ pub fn drawing_stack<'a>(
 }
 
 /// Wide layout (`>= 1100px`): document bar over workspace (ledger, view row,
-/// canvas + status strip, optional right panel) with a full-width tool dock.
-#[allow(clippy::too_many_arguments)]
+/// canvas, optional right panel) with a full-width tool dock.
 pub fn wide_layout<'a>(
     topbar: Element<'a, Message>,
     ledger: Element<'a, Message>,
     ledger_resize: Element<'a, Message>,
     view_row: Element<'a, Message>,
     drawing: Element<'a, Message>,
-    status_strip: Element<'a, Message>,
     right_panel: Option<Element<'a, Message>>,
     dock: Element<'a, Message>,
 ) -> Element<'a, Message> {
@@ -280,11 +277,7 @@ pub fn wide_layout<'a>(
         .clip(true)
         .width(Length::Fill)
         .height(Length::Fill);
-    let mut body = row![column![drawing, status_strip]
-        .width(Length::Fill)
-        .height(Length::Fill)]
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let mut body = row![drawing].width(Length::Fill).height(Length::Fill);
     if let Some(panel) = right_panel {
         body = body.push(panel);
     }
@@ -447,7 +440,7 @@ mod tests {
             r_wide,
             Rectangle::new(
                 iced::Point::new(264.0, 104.0),
-                iced::Size::new(1136.0, 634.0)
+                iced::Size::new(1136.0, 678.0)
             )
         );
 
@@ -457,7 +450,7 @@ mod tests {
             r_wide_resized,
             Rectangle::new(
                 iced::Point::new(340.0, 104.0),
-                iced::Size::new(1060.0, 634.0)
+                iced::Size::new(1060.0, 678.0)
             )
         );
 
@@ -473,7 +466,7 @@ mod tests {
             r_wide_insp,
             Rectangle::new(
                 iced::Point::new(264.0, 104.0),
-                iced::Size::new(856.0, 634.0)
+                iced::Size::new(856.0, 678.0)
             )
         );
 
@@ -489,7 +482,7 @@ mod tests {
             r_wide_touch,
             Rectangle::new(
                 iced::Point::new(300.0, 104.0),
-                iced::Size::new(980.0, 574.0)
+                iced::Size::new(980.0, 618.0)
             )
         );
 
@@ -521,24 +514,24 @@ mod tests {
                 900.0,
                 264.0,
                 0.0,
-                (264.0, 104.0, 1176.0, 674.0),
-                (286.0, 126.0, 1154.0, 652.0),
+                (264.0, 104.0, 1176.0, 718.0),
+                (286.0, 126.0, 1154.0, 696.0),
             ),
             (
                 1180.0,
                 768.0,
                 264.0,
                 280.0,
-                (264.0, 104.0, 636.0, 542.0),
-                (286.0, 126.0, 614.0, 520.0),
+                (264.0, 104.0, 636.0, 586.0),
+                (286.0, 126.0, 614.0, 564.0),
             ),
             (
                 1440.0,
                 900.0,
                 264.0,
                 408.0,
-                (264.0, 104.0, 768.0, 674.0),
-                (286.0, 126.0, 746.0, 652.0),
+                (264.0, 104.0, 768.0, 718.0),
+                (286.0, 126.0, 746.0, 696.0),
             ),
         ];
         for (w, h, l, r, widget, usable) in cases {

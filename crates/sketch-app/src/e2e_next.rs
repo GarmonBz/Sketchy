@@ -1668,10 +1668,7 @@ fn arrow_nudge_of_one_selected_wall_moves_the_whole_wall() {
     let followed = poly
         .points
         .iter()
-        .filter(|p| {
-            (p.y - (bottom.start.y - 1.0)).abs() < 1e-9
-                || (p.y - bottom.end.y).abs() < 1e-9 && false
-        })
+        .filter(|p| (p.y - (bottom.start.y - 1.0)).abs() < 1e-9)
         .count();
     let _ = followed;
     let on_bottom = |p: &sketch_core::geometry::Pt| (p.y - bottom.start.y).abs() < 1e-9;
@@ -4136,7 +4133,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
             let cmd = crate::ui::commands::find("symbol-library").unwrap();
             let _ = app.update((cmd.run)(&app));
             assert!(app.ui.symbol_library.open);
-            assert_eq!(app.symbols_lib().library.symbols.len(), 503);
+            assert_eq!(app.symbols_lib().library.symbols.len(), 513);
             assert_eq!(app.symbols_lib().categories.len(), 18);
 
             let first_sym_id = app.ui.symbol_library.focused.clone().unwrap();
@@ -4306,7 +4303,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
             assert!(report.conflicts.contains(&desk_id));
             let _ = std::fs::remove_dir_all(&tmp_dir);
 
-            // Delete a category (writes symbols.json.bak) then Restore original library -> 503 symbols.
+            // Delete a category (writes symbols.json.bak) then Restore original library -> 513 symbols.
             let del_cat = app.symbols_lib().categories[0].key.clone();
             let _ = app.update(Message::Ui(UiMsg::SymbolLibrary(SymMsg::Open(None))));
             let _ = app.update(Message::Ui(UiMsg::SymbolLibrary(
@@ -4330,7 +4327,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
                 SymMsg::RequestRestoreOriginal,
             )));
             let _ = app.update(Message::Ui(UiMsg::SymbolLibrary(SymMsg::Confirm)));
-            assert_eq!(app.symbols_lib().library.symbols.len(), 503);
+            assert_eq!(app.symbols_lib().library.symbols.len(), 513);
             assert_eq!(app.symbols_lib().categories.len(), 18);
             assert_eq!(app.ui.symbol_library.category, ALL_KEY);
         });
@@ -5487,7 +5484,7 @@ fn narrow_medium_windows_expose_a_labeled_more_tool_menu() {
     let app = state(h);
     assert_eq!(app.view.mode, Mode::Pan);
     assert!(!app.ui.overflow_menu);
-    assert!(!app.ui.tray_flyout.is_some());
+    assert!(app.ui.tray_flyout.is_none());
 
     // 896 px is the exact Touch tray fit threshold (872 + 2 x 12).
     let mut narrow_touch = harness_next_at(iced::Size::new(895.0, 900.0));

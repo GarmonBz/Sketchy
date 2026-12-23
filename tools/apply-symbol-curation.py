@@ -9,6 +9,7 @@ placed it opens with the replacement in its place. Safe to run more than once.
 """
 import json
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -58,6 +59,37 @@ lib["aliases"] = dict(sorted(aliases.items()))
 for c in cats.values():
     c["symbolIds"] = [i for i in c["symbolIds"] if i not in retire]
 lib["defaultFavorites"] = [i for i in lib["defaultFavorites"] if i not in retire]
+
+# Keep the original single doors for saved sketches and add both hinge hands.
+# Reflect about the opening's midpoint, so either hand uses the same positive
+# local-X opening and the same wall-gap metadata (rather than moving the gap).
+for width in (26, 28, 30, 32, 36):
+    base_id = f"caddillo/door-swing-{width}"
+    base = symbols[base_id]
+    variants = []
+    for hand in ("left", "right"):
+        sid = f"custom/door-swing-{width}-{hand}"
+        variant = deepcopy(base)
+        variant.update(id=sid, name=f"Door {width} {hand.title()} Swing")
+        variant["label"] = variant["name"]
+        if hand == "right":
+            bounds = variant["bounds"]
+            bounds["minX"], bounds["maxX"] = width - bounds["maxX"], width - bounds["minX"]
+            for entity in variant["geometry"]:
+                if entity["entityType"] not in ("LINE", "POLYLINE"):
+                    raise ValueError(f"Unexpected door geometry: {entity['entityType']}")
+                points = list(entity.get("vertices") or [])
+                points.extend(entity[key] for key in ("startPoint", "endPoint") if entity.get(key))
+                for point in points:
+                    point["x"] = width - point["x"]
+                    if point.get("b") is not None:
+                        point["b"] = -point["b"]
+        symbols[sid] = variant
+        variants.append(sid)
+    listed = cats[base["category"]]["symbolIds"]
+    listed[:] = [sid for sid in listed if sid not in variants]
+    pos = listed.index(base_id) + 1
+    listed[pos:pos] = variants
 
 lib["categories"] = [c for c in lib["categories"] if c["key"] in cats]
 for c in lib["categories"]:

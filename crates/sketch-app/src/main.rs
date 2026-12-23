@@ -76,6 +76,8 @@ mod print_macos;
 mod rapid_io;
 mod recent;
 mod reference_image;
+#[cfg(test)]
+mod regressions_052;
 mod render;
 mod report_sketch;
 mod room_shapes;
@@ -4919,7 +4921,7 @@ impl App {
                         .toasts
                         .show("Could not open that recent file.".to_string());
                 };
-                if !model.get("pages").and_then(|v| v.as_array()).is_some() {
+                if model.get("pages").and_then(|v| v.as_array()).is_none() {
                     return self
                         .toasts
                         .show("Could not open that recent file.".to_string());
@@ -5630,7 +5632,7 @@ impl App {
                         let before = self.snapshot_model(if action == Action::Rotate90 {
                             "Rotate"
                         } else {
-                            "Flip Area"
+                            "Flip"
                         });
                         let (_label, changed) = match action {
                             Action::Rotate90 => (
@@ -5642,7 +5644,7 @@ impl App {
                                 ),
                             ),
                             Action::FlipHorz => (
-                                "Flip Area",
+                                "Flip",
                                 transform::flip_selected(
                                     &mut self.drawing,
                                     &self.selection,
@@ -5650,7 +5652,7 @@ impl App {
                                 ),
                             ),
                             _ => (
-                                "Flip Area",
+                                "Flip",
                                 transform::flip_selected(
                                     &mut self.drawing,
                                     &self.selection,
@@ -11357,7 +11359,7 @@ impl App {
         self.workflow = Default::default();
         // One working copy: layer names convert before the typed parse.
         let mut data = model.clone();
-        if !data.get("pages").and_then(|v| v.as_array()).is_some() {
+        if data.get("pages").and_then(|v| v.as_array()).is_none() {
             return self.toasts.show("Invalid sketch file format.".to_string());
         }
         // Recovery and old cache-only recent entries have no trusted file path.
@@ -13191,10 +13193,7 @@ mod tests {
         let (mut app, _) = App::boot(1.);
         let _ = app.open_sketch_path(sketchy_example("commercial-building"));
         let text = app.toasts.text().expect("unshown-content toast");
-        assert!(
-            text.starts_with("Opened. Not shown in Sketchy: "),
-            "{text}"
-        );
+        assert!(text.starts_with("Opened. Not shown in Sketchy: "), "{text}");
     }
 
     #[test]
@@ -14128,10 +14127,7 @@ mod tests {
         let (mut again, _) = App::boot(1.0);
         let _ = again.open_sketch_path(path);
         let text = again.toasts.text().expect("unshown toast");
-        assert!(
-            text.starts_with("Opened. Not shown in Sketchy: "),
-            "{text}"
-        );
+        assert!(text.starts_with("Opened. Not shown in Sketchy: "), "{text}");
     }
 
     #[test]
