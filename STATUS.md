@@ -21,6 +21,7 @@ rendered-pixel check of a defined area's opening and legacy-id/favorites
 save/reopen. Strict workspace Clippy, formatting and the default GPU release
 build passed. A structural catalog audit verified exactly five removals and
 identical definitions for every remaining symbol.
+The refreshed MSI also detects and replaces an existing 0.5.2 installation.
 
 0.5.2 fixes Sketchy issues #24 and #25. The desktop canvas gains 44 logical
 pixels of height by removing its status row; Ready, drawing guidance, the

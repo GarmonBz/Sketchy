@@ -1,5 +1,7 @@
 Sketchy 0.5.2 - Windows x64 (refreshed)
 
+The refreshed MSI can replace an existing 0.5.2 installation in place.
+
 The drawing canvas gains the space previously used by the status bar. Symbol
 flips support undo and save/reopen. Doors keep their wall cut-outs when placed,
 dragged or flipped, including near wall ends. Defined-area outlines and PDF/SVG
