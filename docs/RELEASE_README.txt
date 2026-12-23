@@ -1,3 +1,15 @@
+Sketchy 0.5.2 - Windows x64 (refreshed)
+
+The drawing canvas gains the space previously used by the status bar. Symbol
+flips support undo and save/reopen. Doors keep their wall cut-outs when placed,
+dragged or flipped, including near wall ends. Defined-area outlines and PDF/SVG
+exports leave the door opening clear.
+
+Single swing doors are offered as Left Swing and Right Swing in 26, 28, 30, 32
+and 36 inches. The five generic swing entries now resolve to the matching Left
+Swing door in saved drawings and favorites. Sliding, pocket, bifold and double
+doors stay available. The library has 508 symbols.
+
 Sketch Rust 0.3.22 - Windows x64
 
 0.3.22 saves measurement lines with your sketch, each on its own page. In the

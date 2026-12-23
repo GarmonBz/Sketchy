@@ -1,6 +1,6 @@
 # Sketch Rust — STATUS ledger
 
-Unreleased: door cut-outs now fit within straight wall ends when placed or
+0.5.2 refresh: door cut-outs now fit within straight wall ends when placed or
 dragged, including flipped and offset openings. Handing flips reflect about
 the opening centre, updating the hinge anchor and saved wall fraction while
 keeping the gap fixed; wall-side flips keep the same opening too. Area
