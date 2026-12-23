@@ -1,5 +1,5 @@
 {
-  "about": "Owner decisions of 2026-11-17 for assets/symbols.json. Category keys stay stable where a category survives, so saved preferences keep working. Retired symbols stay in the catalog so existing sketches still draw them, but are never listed. Apply with: python tools/apply-symbol-curation.py",
+  "about": "Category keys stay stable. Retired definitions are removed and aliased to their replacements so saved sketches reopen correctly. Generic single swing doors are replaced by their left-hand variants; other door types are unchanged. Apply with: python tools/apply-symbol-curation.py",
   "mergeCategories": {
     "caddillo-kitchen": "kitchen",
     "caddillo-furniture": "furniture",
@@ -112,6 +112,11 @@
     "favorites/stairs-sgl-flight": "caddillo/stair-run",
     "favorites/utility-water-heater": "caddillo/water-heater",
     "favorites/window-24in": "caddillo/window-single-24",
-    "favorites/window-36in": "caddillo/window-single-36"
+    "favorites/window-36in": "caddillo/window-single-36",
+    "caddillo/door-swing-26": "custom/door-swing-26-left",
+    "caddillo/door-swing-28": "custom/door-swing-28-left",
+    "caddillo/door-swing-30": "custom/door-swing-30-left",
+    "caddillo/door-swing-32": "custom/door-swing-32-left",
+    "caddillo/door-swing-36": "custom/door-swing-36-left"
   }
 }

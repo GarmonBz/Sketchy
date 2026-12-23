@@ -1,5 +1,27 @@
 # Sketch Rust — STATUS ledger
 
+Unreleased: door cut-outs now fit within straight wall ends when placed or
+dragged, including flipped and offset openings. Handing flips reflect about
+the opening centre, updating the hinge anchor and saved wall fraction while
+keeping the gap fixed; wall-side flips keep the same opening too. Area
+outlines skip hosted openings on canvas and in SVG/PDF, while the closed area
+geometry and measurements stay intact. PDF wall runs are separate strokes so
+the exporter cannot draw a connecting line across the gap.
+
+The five generic Door Swing definitions (26, 28, 30, 32 and 36 in) are retired
+in favor of their Left Swing equivalents. The catalog holds 508 definitions;
+all ten Left/Right Swing doors and all other definitions are unchanged.
+Aliases preserve saved placements and resolve personal/default favorites.
+Curation regenerates the same catalog from 0.5.2 and is idempotent.
+Gate (Windows, software renderer): all 84 `e2e_next` cases passed in the full
+app run. After the final alias/favorites changes, `cargo test --workspace
+--no-default-features --offline --locked -- --test-threads=1 --skip e2e_next`
+passed 772 tests, 0 failed, 3 ignored. The five door regressions include a
+rendered-pixel check of a defined area's opening and legacy-id/favorites
+save/reopen. Strict workspace Clippy, formatting and the default GPU release
+build passed. A structural catalog audit verified exactly five removals and
+identical definitions for every remaining symbol.
+
 0.5.2 fixes Sketchy issues #24 and #25. The desktop canvas gains 44 logical
 pixels of height by removing its status row; Ready, drawing guidance, the
 pen-up indicator, page/zoom and selected-area totals use the existing tool

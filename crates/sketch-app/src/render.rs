@@ -611,8 +611,9 @@ pub fn draw_clean(frame: &mut Frame, scene: &Scene, layers: &[crate::layers::Lay
             gates,
             ..scene.clone()
         };
-        draw_areas(frame, &layer, None);
-        draw_lines(frame, &layer, None, &line_prep(&layer));
+        let prep = line_prep(&layer);
+        draw_areas(frame, &layer, None, &prep.outline_gaps);
+        draw_lines(frame, &layer, None, &prep);
         if scene.filters[4] {
             draw_texts(frame, &layer);
         }
@@ -639,10 +640,20 @@ struct LinePrep {
     boundary_colors: std::collections::HashMap<i64, Color>,
     covered: std::collections::HashSet<i64>,
     solids: Option<sketch_core::solids::WallSolids>,
+    outline_gaps: Vec<(Pt, Pt)>,
 }
 
 fn line_prep(scene: &Scene) -> LinePrep {
     let d = scene.drawing;
+    let openings = crate::placed_symbol::openings(&d.symbols);
+    let outline_gaps = d
+        .lines
+        .iter()
+        .flat_map(|line| {
+            let runs = sketch_core::solids::visible_runs(line, &openings);
+            sketch_core::solids::gap_segments(line.start, line.end, &runs)
+        })
+        .collect();
     let boundary_colors = area_boundary_colors(d, scene.area_codes, scene.gates);
     // Chain coverage: walls a dimension chain covers skip their own labels
     // (canvas-engine.js:1660's `!this.chainCoverage?.has(line.id)`).
@@ -667,6 +678,7 @@ fn line_prep(scene: &Scene) -> LinePrep {
         boundary_colors,
         covered,
         solids,
+        outline_gaps,
     }
 }
 
@@ -1466,8 +1478,7 @@ pub fn draw_symbol_placement_preview(frame: &mut Frame, scene: &Scene, symbol: &
     };
     let placement = crate::placed_symbol::resolve_symbol_placement(
         world,
-        def.wall_snap,
-        def.wall_gap_width,
+        crate::placed_symbol::OpeningSpec::from(def),
         &scene.drawing.lines,
         &scene.drawing.polygons,
         None,
@@ -1750,7 +1761,7 @@ fn point_in_ring(ring: &[Point], x: f32, y: f32) -> bool {
 /// outline, and a selected area's highlight. UND areas stay plain wall
 /// linework until picked. Then the auto-post label and size
 /// (`getAreaLabelGroups`).
-fn draw_areas(frame: &mut Frame, scene: &Scene, only_rank: Option<usize>) {
+fn draw_areas(frame: &mut Frame, scene: &Scene, only_rank: Option<usize>, gaps: &[(Pt, Pt)]) {
     if !scene.filters[0] {
         return;
     }
@@ -1841,8 +1852,21 @@ fn draw_areas(frame: &mut Frame, scene: &Scene, only_rank: Option<usize>) {
             Some("dotted") => &[2.0, 5.0],
             _ => &[],
         };
+        let world_ring = d.engine().flatten_ring(&poly.points, &poly.edges, 0.05);
+        let interrupted = sketch_core::solids::cut_outline(&world_ring, gaps).map(|parts| {
+            Path::new(|path| {
+                for part in parts {
+                    if let Some((first, rest)) = part.split_first() {
+                        path.move_to(scene.screen(*first));
+                        for point in rest {
+                            path.line_to(scene.screen(*point));
+                        }
+                    }
+                }
+            })
+        });
         frame.stroke(
-            &path,
+            interrupted.as_ref().unwrap_or(&path),
             Stroke {
                 line_dash: dashed(dash),
                 ..Stroke::default().with_color(outline).with_width(thickness)
@@ -2819,11 +2843,11 @@ pub fn draw_scene_base(frame: &mut Frame, scene: &Scene) {
     ranks.dedup();
     let prep = line_prep(scene);
     if ranks.len() <= 1 {
-        draw_areas(frame, scene, None);
+        draw_areas(frame, scene, None, &prep.outline_gaps);
         draw_lines(frame, scene, None, &prep);
     } else {
         for rank in ranks {
-            draw_areas(frame, scene, Some(rank));
+            draw_areas(frame, scene, Some(rank), &prep.outline_gaps);
             draw_lines(frame, scene, Some(rank), &prep);
         }
     }

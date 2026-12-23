@@ -328,6 +328,11 @@ pub fn export_svg(
 
     // Filled area polygons.
     let mut polygons = String::new();
+    let gaps: Vec<_> = page
+        .lines
+        .iter()
+        .flat_map(|line| crate::solids::gap_segments(line.start, line.end, &line.openings))
+        .collect();
     for poly in &page.polygons {
         if poly.points.len() < 3 {
             continue;
@@ -371,9 +376,28 @@ pub fn export_svg(
             .join(" L");
         let thickness = num_or_zero(poly.line_thickness.unwrap_or(0.0));
         let stroke_width = (if thickness != 0.0 { thickness } else { 1.5 }).max(1.0);
-        polygons += &format!(
-            "<path d=\"M{d} Z\" fill=\"{fill}\" fill-opacity=\"{fill_opacity:.2}\" stroke=\"{outline}\" stroke-width=\"{stroke_width}\" stroke-linejoin=\"round\"/>"
-        );
+        if let Some(parts) = crate::solids::cut_outline(&flattened_points(poly), &gaps) {
+            polygons += &format!("<path d=\"M{d} Z\" fill=\"{fill}\" fill-opacity=\"{fill_opacity:.2}\" stroke=\"none\"/>");
+            let strokes = parts
+                .iter()
+                .map(|part| {
+                    part.iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            let (x, y) = transform(*p);
+                            format!("{}{},{}", if i == 0 { "M" } else { "L" }, fmt2(x), fmt2(y))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            polygons += &format!("<path d=\"{strokes}\" fill=\"none\" stroke=\"{outline}\" stroke-width=\"{stroke_width}\" stroke-linejoin=\"round\"/>");
+        } else {
+            polygons += &format!(
+                "<path d=\"M{d} Z\" fill=\"{fill}\" fill-opacity=\"{fill_opacity:.2}\" stroke=\"{outline}\" stroke-width=\"{stroke_width}\" stroke-linejoin=\"round\"/>"
+            );
+        }
     }
 
     // Walls: stroked paths (straight walls break through their openings,
@@ -641,6 +665,35 @@ mod tests {
             .and_then(|s| s.split('"').next())
             .expect("first path is the wall");
         assert_eq!(path.matches("M").count(), 2);
+    }
+
+    #[test]
+    fn svg_area_fill_stays_closed_but_its_outline_stops_at_the_door() {
+        let page = ExportPage {
+            polygons: vec![rect_poly(0., 0., 10., 8.)],
+            lines: vec![ExportLine {
+                id: 1,
+                start: Pt::new(0., 0.),
+                end: Pt::new(10., 0.),
+                wall_type: "exterior".into(),
+                color: None,
+                line_thickness: 4.,
+                line_style: None,
+                bow_angle: 0.,
+                openings: vec![(0., 0.4), (0.7, 1.)],
+            }],
+            ..Default::default()
+        };
+        let svg = export_svg(&page, &ExportOptions::default(), &[], None);
+        let paths: Vec<_> = svg.split("<path d=\"").skip(1).collect();
+        assert!(paths[0].contains(" Z\" fill=") && paths[0].contains("stroke=\"none\""));
+        // Opening endpoints are x=120 and x=180 on the bottom edge (y=200).
+        // The open outline goes around the other three sides of the room.
+        assert!(paths[1].starts_with("M180.00,200.00 L240.00,200.00 L240.00,40.00 L40.00,40.00 L40.00,200.00 L120.00,200.00\""));
+        assert!(!paths[1].split('"').next().unwrap().contains('Z'));
+        assert!(
+            paths[2].starts_with("M40.00,200.00 L120.00,200.00 M180.00,200.00 L240.00,200.00\"")
+        );
     }
 
     #[test]

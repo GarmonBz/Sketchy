@@ -45,27 +45,12 @@ for sid, offset in curation["legacyGapOffsets"].items():
     if symbol and symbol.get("wallGapAlignment") == 0.5:
         symbol["wallGapAlignment"] = offset
 
-retire = curation["retire"]
-aliases = lib.setdefault("aliases", {})
-for sid, replacement in retire.items():
-    if replacement not in symbols:
-        sys.exit(f"unknown replacement in curation: {sid} -> {replacement}")
-    symbols.pop(sid, None)
-    aliases[sid] = replacement
-# An older alias that led to a retired id now leads to its replacement.
-for sid, to in list(aliases.items()):
-    aliases[sid] = retire.get(to, to)
-lib["aliases"] = dict(sorted(aliases.items()))
-for c in cats.values():
-    c["symbolIds"] = [i for i in c["symbolIds"] if i not in retire]
-lib["defaultFavorites"] = [i for i in lib["defaultFavorites"] if i not in retire]
-
-# Keep the original single doors for saved sketches and add both hinge hands.
+# Generate the two hinge hands, then retire the generic swing entries below.
 # Reflect about the opening's midpoint, so either hand uses the same positive
 # local-X opening and the same wall-gap metadata (rather than moving the gap).
 for width in (26, 28, 30, 32, 36):
     base_id = f"caddillo/door-swing-{width}"
-    base = symbols[base_id]
+    base = symbols.get(base_id) or symbols[f"custom/door-swing-{width}-left"]
     variants = []
     for hand in ("left", "right"):
         sid = f"custom/door-swing-{width}-{hand}"
@@ -87,9 +72,35 @@ for width in (26, 28, 30, 32, 36):
         symbols[sid] = variant
         variants.append(sid)
     listed = cats[base["category"]]["symbolIds"]
+    pos = listed.index(base_id) + 1 if base_id in listed else min(listed.index(sid) for sid in variants)
     listed[:] = [sid for sid in listed if sid not in variants]
-    pos = listed.index(base_id) + 1
     listed[pos:pos] = variants
+
+retire = curation["retire"]
+# Follow replacement chains before removing their intermediate definitions.
+def final_replacement(sid):
+    seen = set()
+    while sid in retire:
+        if sid in seen:
+            raise ValueError(f"Cyclic symbol replacement: {sid}")
+        seen.add(sid)
+        sid = retire[sid]
+    return sid
+
+retire = {sid: final_replacement(target) for sid, target in retire.items()}
+aliases = lib.setdefault("aliases", {})
+for sid, replacement in retire.items():
+    if replacement not in symbols:
+        sys.exit(f"unknown replacement in curation: {sid} -> {replacement}")
+    symbols.pop(sid, None)
+    aliases[sid] = replacement
+# An older alias that led to a retired id now leads to its replacement.
+for sid, to in list(aliases.items()):
+    aliases[sid] = retire.get(to, to)
+lib["aliases"] = dict(sorted(aliases.items()))
+for c in cats.values():
+    c["symbolIds"] = [i for i in c["symbolIds"] if i not in retire]
+lib["defaultFavorites"] = list(dict.fromkeys(retire.get(i, i) for i in lib["defaultFavorites"]))
 
 lib["categories"] = [c for c in lib["categories"] if c["key"] in cats]
 for c in lib["categories"]:

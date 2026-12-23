@@ -402,6 +402,103 @@ pub fn visible_runs(line: &SketchLine, openings: &[Opening]) -> Vec<(f64, f64)> 
     runs
 }
 
+/// World-space holes complementary to a wall's visible fractions.
+/// An empty list means an uncut wall; `[(0., 0.)]` means a fully open wall,
+/// matching `visible_runs` and `ExportLine::openings`.
+pub fn gap_segments(start: Pt, end: Pt, runs: &[(f64, f64)]) -> Vec<(Pt, Pt)> {
+    if runs.is_empty() {
+        return Vec::new();
+    }
+    let at = |t: f64| {
+        Pt::new(
+            start.x + (end.x - start.x) * t,
+            start.y + (end.y - start.y) * t,
+        )
+    };
+    let mut gaps = Vec::new();
+    let mut cursor = 0_f64;
+    for &(a, b) in runs {
+        if a > cursor {
+            gaps.push((at(cursor), at(a.min(1.))));
+        }
+        cursor = cursor.max(b);
+    }
+    if cursor < 1. {
+        gaps.push((at(cursor), end));
+    }
+    gaps
+}
+
+/// Split a closed area outline where wall openings cross it. Fill geometry
+/// stays closed; only the stroked boundary is interrupted. None means no cut.
+pub fn cut_outline(ring: &[Pt], gaps: &[(Pt, Pt)]) -> Option<Vec<Vec<Pt>>> {
+    if ring.len() < 2 || gaps.is_empty() {
+        return None;
+    }
+    let mut paths = Vec::new();
+    let mut current: Vec<Pt> = Vec::new();
+    let mut cut = false;
+    for i in 0..ring.len() {
+        let (start, end) = (ring[i], ring[(i + 1) % ring.len()]);
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        let length_sq = dx * dx + dy * dy;
+        if length_sq < EPS * EPS {
+            continue;
+        }
+        let length = length_sq.sqrt();
+        let mut holes: Vec<(f64, f64)> = gaps
+            .iter()
+            .filter_map(|&(a, b)| {
+                let distance = |p: Pt| ((p.x - start.x) * dy - (p.y - start.y) * dx).abs() / length;
+                if distance(a) > EPS || distance(b) > EPS {
+                    return None;
+                }
+                let along = |p: Pt| ((p.x - start.x) * dx + (p.y - start.y) * dy) / length_sq;
+                let (a, b) = (along(a), along(b));
+                let (a, b) = (a.min(b).max(0.), a.max(b).min(1.));
+                (b - a > EPS / length).then_some((a, b))
+            })
+            .collect();
+        holes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        cut |= !holes.is_empty();
+        let mut visible = Vec::new();
+        let mut cursor = 0_f64;
+        for (a, b) in holes {
+            if a > cursor {
+                visible.push((cursor, a));
+            }
+            cursor = cursor.max(b);
+        }
+        if cursor < 1. {
+            visible.push((cursor, 1.));
+        }
+        for (a, b) in visible {
+            let at = |t: f64| Pt::new(start.x + dx * t, start.y + dy * t);
+            let (a, b) = (at(a), at(b));
+            if current.last().is_some_and(|p| distance(*p, a) > EPS) {
+                paths.push(std::mem::take(&mut current));
+            }
+            if current.is_empty() {
+                current.push(a);
+            }
+            current.push(b);
+        }
+    }
+    if !current.is_empty() {
+        paths.push(current);
+    }
+    if !cut {
+        return None;
+    }
+    if paths.len() > 1 && distance(paths[0][0], *paths.last().unwrap().last().unwrap()) < EPS {
+        let first = paths.remove(0);
+        let mut last = paths.pop().unwrap();
+        last.extend(first.into_iter().skip(1));
+        paths.insert(0, last);
+    }
+    Some(paths)
+}
+
 /// `computeWallSolids(lines, thicknessOf, symbols)`.
 pub fn compute_wall_solids(
     lines: &[SketchLine],
@@ -635,6 +732,50 @@ mod tests {
         );
         assert_eq!(out.solids[0].pieces[0][1], Pt::new(10.25, 0.25));
         assert_eq!(out.solids[1].pieces[0][0], Pt::new(9.75, 0.25));
+    }
+
+    #[test]
+    fn area_outlines_keep_the_opening_clear_in_either_direction() {
+        let ring = vec![
+            Pt::new(0., 0.),
+            Pt::new(10., 0.),
+            Pt::new(10., 5.),
+            Pt::new(0., 5.),
+        ];
+        let gaps = gap_segments(Pt::new(0., 0.), Pt::new(10., 0.), &[(0., 0.3), (0.6, 1.)]);
+        for ring in [ring.clone(), ring.into_iter().rev().collect()] {
+            let paths = cut_outline(&ring, &gaps).unwrap();
+            let length: f64 = paths
+                .iter()
+                .flat_map(|p| p.windows(2))
+                .map(|p| distance(p[0], p[1]))
+                .sum();
+            assert!((length - 27.).abs() < 1e-9);
+            assert_eq!(paths.len(), 1);
+            let ends = (paths[0][0], *paths[0].last().unwrap());
+            assert!(
+                ends == (Pt::new(3., 0.), Pt::new(6., 0.))
+                    || ends == (Pt::new(6., 0.), Pt::new(3., 0.))
+            );
+        }
+        assert_eq!(
+            gap_segments(Pt::new(0., 0.), Pt::new(10., 0.), &[(0., 0.)]),
+            vec![(Pt::new(0., 0.), Pt::new(10., 0.))]
+        );
+    }
+
+    #[test]
+    fn unrelated_openings_do_not_change_an_area_outline() {
+        let ring = [
+            Pt::new(2., 0.),
+            Pt::new(8., 0.),
+            Pt::new(8., 5.),
+            Pt::new(2., 5.),
+        ];
+        assert!(cut_outline(&ring, &[(Pt::new(3., 1.), Pt::new(6., 1.))]).is_none());
+        let parts = cut_outline(&ring, &[(Pt::new(0., 0.), Pt::new(5., 0.))]).unwrap();
+        assert_eq!(parts[0][0], Pt::new(5., 0.));
+        assert_eq!(*parts[0].last().unwrap(), Pt::new(2., 0.));
     }
 
     #[test]

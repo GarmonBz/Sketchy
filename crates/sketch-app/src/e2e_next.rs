@@ -4133,7 +4133,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
             let cmd = crate::ui::commands::find("symbol-library").unwrap();
             let _ = app.update((cmd.run)(&app));
             assert!(app.ui.symbol_library.open);
-            assert_eq!(app.symbols_lib().library.symbols.len(), 513);
+            assert_eq!(app.symbols_lib().library.symbols.len(), 508);
             assert_eq!(app.symbols_lib().categories.len(), 18);
 
             let first_sym_id = app.ui.symbol_library.focused.clone().unwrap();
@@ -4303,7 +4303,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
             assert!(report.conflicts.contains(&desk_id));
             let _ = std::fs::remove_dir_all(&tmp_dir);
 
-            // Delete a category (writes symbols.json.bak) then Restore original library -> 513 symbols.
+            // Delete a category (writes symbols.json.bak) then Restore original library -> 508 symbols.
             let del_cat = app.symbols_lib().categories[0].key.clone();
             let _ = app.update(Message::Ui(UiMsg::SymbolLibrary(SymMsg::Open(None))));
             let _ = app.update(Message::Ui(UiMsg::SymbolLibrary(
@@ -4327,7 +4327,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
                 SymMsg::RequestRestoreOriginal,
             )));
             let _ = app.update(Message::Ui(UiMsg::SymbolLibrary(SymMsg::Confirm)));
-            assert_eq!(app.symbols_lib().library.symbols.len(), 513);
+            assert_eq!(app.symbols_lib().library.symbols.len(), 508);
             assert_eq!(app.symbols_lib().categories.len(), 18);
             assert_eq!(app.ui.symbol_library.category, ALL_KEY);
         });
@@ -4349,7 +4349,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
         let mut harness = harness_next_at(iced::Size::new(800.0, 1280.0));
         harness.send(Message::Ui(UiMsg::SymbolLibrary(SymMsg::Open(None))));
         harness.send(Message::Ui(UiMsg::SymbolLibrary(SymMsg::FocusSymbol(
-            "caddillo/door-swing-36".into(),
+            "custom/door-swing-36-left".into(),
         ))));
         assert!(harness.shows("Edit symbol"));
         let shot = harness.screenshot_in("e2e-next", "p12-symbol-library-tablet-editor");
@@ -4377,7 +4377,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
     {
         let mut harness = harness_next_at(iced::Size::new(372.0, 800.0));
         harness.send(Message::Ui(UiMsg::SymbolLibrary(SymMsg::Open(Some(
-            "caddillo/door-swing-36".into(),
+            "custom/door-swing-36-left".into(),
         )))));
         assert!(harness.shows("Edit shape"));
         let shot = harness.screenshot_in("e2e-next", "p12-symbol-library-compact-editor");
@@ -4386,7 +4386,7 @@ fn p12_symbol_library_and_shape_editing_across_sizes() {
     {
         let mut harness = harness_next_at(iced::Size::new(1400.0, 860.0));
         harness.send(Message::Ui(UiMsg::SymbolLibrary(SymMsg::Open(Some(
-            "caddillo/door-swing-36".into(),
+            "custom/door-swing-36-left".into(),
         )))));
         harness.send(Message::Ui(UiMsg::SymbolLibrary(SymMsg::EditShapeFocused)));
         assert!(harness.shows("Save shape"));
@@ -5442,7 +5442,7 @@ fn readme_floor_plan_screenshot() {
         ("caddillo/car-plan-6x16", 49.5, 11.0),
         ("caddillo/washer-27", 66.5, 2.0),
         ("caddillo/dryer-27", 66.5, 4.6),
-        ("caddillo/door-swing-36", 34.0, 28.0),
+        ("custom/door-swing-36-left", 34.0, 28.0),
         ("caddillo/door-garage-108", 50.0, 24.0),
     ] {
         assert!(app.symbols_lib().symbol(id).is_some(), "{id}");
