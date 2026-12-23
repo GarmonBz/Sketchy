@@ -245,7 +245,7 @@ mod tests {
                 .keys()
                 .filter(|id| id.starts_with("caddillo/"))
                 .count(),
-            177
+            172 // Five generic swing doors now resolve to their handed variants.
         );
         for c in &lib.categories {
             for id in &c.symbol_ids {

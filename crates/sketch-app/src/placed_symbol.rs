@@ -78,6 +78,44 @@ pub fn openings(symbols: &[PlacedSymbol]) -> Vec<sketch_core::solids::Opening> {
 }
 
 impl PlacedSymbol {
+    /// Swap hinge hands about the opening's centre, keeping the wall gap fixed.
+    pub fn flip_handedness(&mut self, lines: &[SketchLine]) {
+        if let Some(line) = lines.iter().find(|line| Some(line.id) == self.wall_id) {
+            let (dx, dy) = (line.end.x - line.start.x, line.end.y - line.start.y);
+            let length = dx.hypot(dy);
+            if length > 1e-6 {
+                let (a, b) = OpeningSpec::from(&*self).offsets(self.wall_side_flip);
+                self.x += (a + b) * dx / length;
+                self.y += (a + b) * dy / length;
+                self.wall_fraction = Some(
+                    ((self.x - line.start.x) * dx + (self.y - line.start.y) * dy)
+                        / (length * length),
+                );
+            }
+        }
+        self.flip_h = !self.flip_h;
+        self.wall_side_explicit = true;
+    }
+
+    /// Reflect across the wall without moving the hinge or opening.
+    pub fn flip_wall_side(&mut self, lines: &[SketchLine]) {
+        self.flip_h = !self.flip_h;
+        self.wall_side_flip = !self.wall_side_flip;
+        self.wall_side_explicit = true;
+        self.rotation = lines
+            .iter()
+            .find(|line| Some(line.id) == self.wall_id)
+            .map_or_else(
+                || (self.rotation + 180.).rem_euclid(360.),
+                |line| {
+                    -(line.end.y - line.start.y)
+                        .atan2(line.end.x - line.start.x)
+                        .to_degrees()
+                        + if self.wall_side_flip { 180. } else { 0. }
+                },
+            );
+    }
+
     /// Forget the Sketchy id: a copy of this symbol is a new element.
     pub fn forget_sketchy_id(&mut self) {
         self.extra.remove(sketch_core::model::SKETCHY_ID_KEY);
@@ -118,6 +156,47 @@ impl PlacedSymbol {
         if dx.hypot(dy) > 1e-6 {
             self.rotation =
                 -dy.atan2(dx) * 180.0 / std::f64::consts::PI + if flip { 180.0 } else { 0.0 };
+        }
+    }
+}
+
+/// The opening interval about a symbol's pivot, in feet.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OpeningSpec {
+    pub snap: WallSnap,
+    pub width: f64,
+    pub offset: f64,
+    pub flip_h: bool,
+}
+
+impl OpeningSpec {
+    fn offsets(self, side_flip: bool) -> (f64, f64) {
+        sketch_core::solids::WallSnap::from(self.snap).gap_offsets(
+            self.width,
+            self.offset,
+            side_flip ^ self.flip_h,
+        )
+    }
+}
+
+impl From<&sketch_core::symbols::Symbol> for OpeningSpec {
+    fn from(symbol: &sketch_core::symbols::Symbol) -> Self {
+        Self {
+            snap: symbol.wall_snap,
+            width: symbol.wall_gap_width / 12.,
+            offset: symbol.wall_gap_alignment / 12.,
+            flip_h: false,
+        }
+    }
+}
+
+impl From<&PlacedSymbol> for OpeningSpec {
+    fn from(symbol: &PlacedSymbol) -> Self {
+        Self {
+            snap: symbol.wall_snap,
+            width: symbol.wall_gap_width,
+            offset: symbol.wall_gap_offset.unwrap_or_default(),
+            flip_h: symbol.flip_h,
         }
     }
 }
@@ -194,8 +273,7 @@ fn exterior_swing_flip(line: &SketchLine, polygons: &[Polygon]) -> bool {
 /// Port of the browser's `resolveSymbolPlacement`.
 pub fn resolve_symbol_placement(
     world: Pt,
-    def_wall_snap: WallSnap,
-    def_wall_gap_width_inches: f64,
+    opening: OpeningSpec,
     lines: &[SketchLine],
     polygons: &[Polygon],
     current_side_flip: Option<bool>,
@@ -206,13 +284,13 @@ pub fn resolve_symbol_placement(
         y: world.y,
         rotation: 0.0,
         wall_id: None,
-        wall_snap: def_wall_snap,
-        wall_gap_width: def_wall_gap_width_inches / 12.0,
+        wall_snap: opening.snap,
+        wall_gap_width: opening.width,
         wall_fraction: None,
         wall_side_flip: false,
     };
 
-    if def_wall_snap == WallSnap::None {
+    if opening.snap == WallSnap::None {
         return placement;
     }
 
@@ -248,14 +326,8 @@ pub fn resolve_symbol_placement(
         }
     }
 
-    if let Some((idx, point, _dist, angle, t)) = nearest {
+    if let Some((idx, _point, _dist, angle, t)) = nearest {
         let line = &lines[idx];
-        placement.x = point.x;
-        placement.y = point.y;
-        placement.rotation = -angle * 180.0 / std::f64::consts::PI;
-        placement.wall_id = Some(line.id);
-        placement.wall_fraction = Some(t);
-
         let wall_length =
             ((line.end.x - line.start.x).powi(2) + (line.end.y - line.start.y).powi(2)).sqrt();
         let offset = if wall_length > 0.0 {
@@ -267,20 +339,34 @@ pub fn resolve_symbol_placement(
         };
 
         let mut side_flip = false;
-        if def_wall_snap == WallSnap::Side && offset.abs() > 0.05 {
+        if opening.snap == WallSnap::Side && offset.abs() > 0.05 {
             side_flip = offset < 0.0;
-        } else if def_wall_snap == WallSnap::Side && current_side_flip.is_some() {
+        } else if opening.snap == WallSnap::Side && current_side_flip.is_some() {
             side_flip = current_side_flip.unwrap();
         } else if line.kind == WallType::Exterior
-            && def_wall_snap == WallSnap::Side
+            && opening.snap == WallSnap::Side
             && exterior_swing_flip(line, polygons)
         {
             side_flip = true;
         }
 
-        if side_flip {
-            placement.rotation += 180.0;
+        let mut along = t * wall_length;
+        if opening.width.is_finite() && opening.width > 0. {
+            let (a, b) = opening.offsets(side_flip);
+            let low = (-a).max(0.);
+            let high = (wall_length - b).min(wall_length);
+            along = if low <= high {
+                along.clamp(low, high)
+            } else {
+                ((wall_length - a - b) / 2.).clamp(0., wall_length)
+            };
         }
+        let fraction = along / wall_length;
+        placement.x = line.start.x + (line.end.x - line.start.x) * fraction;
+        placement.y = line.start.y + (line.end.y - line.start.y) * fraction;
+        placement.rotation = -angle.to_degrees() + if side_flip { 180. } else { 0. };
+        placement.wall_id = Some(line.id);
+        placement.wall_fraction = Some(fraction);
         placement.wall_side_flip = side_flip;
     }
 
@@ -357,12 +443,16 @@ pub fn refresh_hosted_symbols(
     }
 }
 
-/// Swing flip: mirror the selected wall-hosted openings across the wall axis.
+/// Swap the selected wall-hosted openings' hinge hands about their centres.
 #[allow(dead_code)]
-pub fn flip_opening(symbols: &mut [PlacedSymbol], selected: &std::collections::HashSet<i64>) {
+pub fn flip_opening(
+    symbols: &mut [PlacedSymbol],
+    selected: &std::collections::HashSet<i64>,
+    lines: &[SketchLine],
+) {
     for sym in symbols.iter_mut() {
         if selected.contains(&sym.id) && sym.wall_id.is_some() {
-            sym.flip_h = !sym.flip_h;
+            sym.flip_handedness(lines);
         }
     }
 }
@@ -401,8 +491,7 @@ pub fn resnap_selected_symbols(
         };
         let placement = resolve_symbol_placement(
             Pt { x: sym.x, y: sym.y },
-            sym.wall_snap,
-            sym.wall_gap_width * 12.0,
+            OpeningSpec::from(&*sym),
             lines,
             polygons,
             current_side_flip,

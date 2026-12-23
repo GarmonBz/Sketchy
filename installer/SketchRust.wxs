@@ -26,8 +26,8 @@
 
     <SummaryInformation Description="Sketchy: native floor-plan sketching for appraisers" />
 
-    <!-- A newer build replaces an older one in place; going back is refused. -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Sketchy is already installed. Remove it from Settings > Apps first if you want to go back." />
+    <!-- Release refreshes can replace the same version; lower versions are refused. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Sketchy is already installed. Remove it from Settings > Apps first if you want to go back." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!-- The app icon: Settings > Apps, both shortcuts and the installer's own windows. -->

@@ -34,6 +34,8 @@ mod define_area;
 mod dialog;
 mod disto;
 mod dock;
+#[cfg(test)]
+mod door_cutout_tests;
 mod drawing;
 #[cfg(test)]
 mod e2e_next;
@@ -5819,7 +5821,11 @@ impl App {
             }
             Message::FlipOpening => {
                 self.push_undo("Flip Opening");
-                placed_symbol::flip_opening(&mut self.drawing.symbols, &self.selection.symbols);
+                placed_symbol::flip_opening(
+                    &mut self.drawing.symbols,
+                    &self.selection.symbols,
+                    &self.drawing.lines,
+                );
                 self.sync_canvas();
                 Task::none()
             }
@@ -7159,19 +7165,15 @@ impl App {
     fn place_symbol_at(&mut self, world: sketch_core::geometry::Pt, symbol_type: String) {
         self.push_undo("Place Symbol");
         let id = self.drawing.gen_id();
-        let (def_wall_snap, def_gap_inches, wall_gap_offset) =
-            match self.symbols_lib().symbol(&symbol_type) {
-                Some(def) => (
-                    def.wall_snap,
-                    def.wall_gap_width,
-                    (def.wall_gap_width > 0.0).then_some(def.wall_gap_alignment / 12.0),
-                ),
-                None => (sketch_core::symbols::WallSnap::None, 0.0, None),
-            };
+        let opening = self
+            .symbols_lib()
+            .symbol(&symbol_type)
+            .map(placed_symbol::OpeningSpec::from)
+            .unwrap_or_default();
+        let wall_gap_offset = (opening.width > 0.).then_some(opening.offset);
         let placement = placed_symbol::resolve_symbol_placement(
             world,
-            def_wall_snap,
-            def_gap_inches,
+            opening,
             &self.drawing.lines,
             &self.drawing.polygons,
             None,
@@ -8937,11 +8939,11 @@ impl App {
             self.dock.text_labels = labels;
         }
         if let Some(stored) = persist::read_json::<Vec<String>>("symbol-favorites.json") {
-            // Unknown symbol types drop out; an empty result means "defaults".
-            let known: Vec<String> = stored
-                .into_iter()
-                .filter(|t| matches!(&*self.symbols, Ok(ix) if ix.by_id(t).is_some()))
-                .collect();
+            // Retired ids follow aliases; an empty result means "defaults".
+            let known = match &*self.symbols {
+                Ok(ix) => ix.resolve_favorites(stored),
+                Err(_) => Vec::new(),
+            };
             if !known.is_empty() {
                 self.symbol_favorites = Some(known);
             }
@@ -11551,16 +11553,16 @@ impl App {
         if let Some(key) = s.get("canvasTheme").and_then(|v| v.as_str()) {
             canvas_theme::set(canvas_theme::CanvasTheme::from_key(key));
         }
-        // `loadLibraryState`: the saved favorites replace the defaults (the
-        // library's unknown types filter out).
+        // `loadLibraryState`: saved favorites replace the defaults. Retired
+        // ids follow aliases; unknown types filter out.
         self.symbol_favorites = s.get("symbolFavorites").filter(|v| v.is_array()).map(|v| {
             v.as_array()
                 .map(|a| {
-                    a.iter()
-                        .filter_map(|t| t.as_str())
-                        .filter(|t| matches!(&*self.symbols, Ok(ix) if ix.by_id(t).is_some()))
-                        .map(str::to_string)
-                        .collect()
+                    let ids = a.iter().filter_map(|t| t.as_str()).map(str::to_string);
+                    match &*self.symbols {
+                        Ok(ix) => ix.resolve_favorites(ids),
+                        Err(_) => Vec::new(),
+                    }
                 })
                 .unwrap_or_default()
         });

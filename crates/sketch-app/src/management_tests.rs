@@ -1083,7 +1083,7 @@ fn library_opening_alignment_applies_to_doors_and_windows() {
 fn dragging_library_openings_rehosts_and_removes_the_old_cutout() {
     use sketch_core::geometry::Pt;
 
-    for kind in ["caddillo/door-swing-36", "caddillo/window-single-36"] {
+    for kind in ["custom/door-swing-36-left", "caddillo/window-single-36"] {
         let mut a = app();
         for (id, y) in [(20, 0.), (21, 6.)] {
             a.drawing.lines.push(

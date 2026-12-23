@@ -5,7 +5,7 @@ use crate::{App, Message};
 
 fn symbol(id: i64, rotation: f64) -> PlacedSymbol {
     serde_json::from_value(serde_json::json!({
-        "id": id, "symbolType": "caddillo/door-swing-36",
+        "id": id, "symbolType": "custom/door-swing-36-left",
         "x": 5.0, "y": 8.0, "rotation": rotation
     }))
     .unwrap()
@@ -72,13 +72,20 @@ fn hosted_symbol_flips_keep_the_wall_attachment_and_chosen_side() {
             }))
             .unwrap(),
         );
+        let wall = &app.drawing.lines[0];
+        placed.x = wall.start.x + (wall.end.x - wall.start.x) * 0.4;
+        placed.y = wall.start.y + (wall.end.y - wall.start.y) * 0.4;
         app.drawing.symbols.push(placed.clone());
         app.selection.symbols.insert(1);
         let _ = app.update(Message::ContextAction(action));
         let flipped = &app.drawing.symbols[0];
         assert!(flipped.flip_h);
         assert_eq!(flipped.wall_id, placed.wall_id);
-        assert_eq!(flipped.wall_fraction, placed.wall_fraction);
+        let wall = &app.drawing.lines[0];
+        let (dx, dy) = (wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+        let fraction = ((flipped.x - wall.start.x) * dx + (flipped.y - wall.start.y) * dy)
+            / (dx * dx + dy * dy);
+        assert!((flipped.wall_fraction.unwrap() - fraction).abs() < 1e-9);
         assert_eq!(flipped.wall_gap_width, placed.wall_gap_width);
         assert_eq!(flipped.wall_side_flip, action == Action::FlipVert);
         assert!(flipped.wall_side_explicit);

@@ -182,22 +182,18 @@ pub fn rotate_selected(d: &mut Drawing, sel: &Selection, degrees: f64) -> bool {
 pub fn flip_selected(d: &mut Drawing, sel: &Selection, axis: Axis) -> bool {
     let mut changed = false;
     for symbol in d.symbols.iter_mut().filter(|s| sel.symbols.contains(&s.id)) {
-        symbol.flip_h = !symbol.flip_h;
-        symbol.rotation = if symbol.wall_id.is_some() {
-            // A wall-hosted symbol must remain parallel to its wall. Flipping
-            // its local Y axis also changes the explicitly chosen wall side.
-            symbol.wall_side_explicit = true;
-            if axis == Axis::Vertical {
-                symbol.wall_side_flip = !symbol.wall_side_flip;
-                symbol.rotation + 180.0
-            } else {
-                symbol.rotation
-            }
-        } else {
+        if symbol.wall_id.is_some() {
             match axis {
-                Axis::Horizontal => -symbol.rotation,
-                Axis::Vertical => 180.0 - symbol.rotation,
+                Axis::Horizontal => symbol.flip_handedness(&d.lines),
+                Axis::Vertical => symbol.flip_wall_side(&d.lines),
             }
+            changed = true;
+            continue;
+        }
+        symbol.flip_h = !symbol.flip_h;
+        symbol.rotation = match axis {
+            Axis::Horizontal => -symbol.rotation,
+            Axis::Vertical => 180.0 - symbol.rotation,
         };
         symbol.rotation = symbol.rotation.rem_euclid(360.0);
         changed = true;

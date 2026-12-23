@@ -70,6 +70,22 @@ pub struct SymIndex {
 }
 
 impl SymIndex {
+    /// Resolve retired favorite ids and keep each visible replacement once.
+    pub fn resolve_favorites(&self, ids: impl IntoIterator<Item = String>) -> Vec<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        ids.into_iter()
+            .filter_map(|id| {
+                let id = if self.library.symbols.contains_key(&id) {
+                    &id
+                } else {
+                    self.library.aliases.get(&id)?
+                };
+                self.by_id(id).map(|item| item.id)
+            })
+            .filter(|id| seen.insert(id.clone()))
+            .collect()
+    }
+
     /// One library item by type id (`symbolIndex.get`).
     pub fn by_id(&self, id: &str) -> Option<SymItem> {
         if self.hidden.contains(id) {
@@ -688,16 +704,16 @@ mod tests {
     fn library_loads_from_the_external_file_with_the_originals_index() {
         let lib = library();
         let ix = lib.as_ref().as_ref().expect("assets/symbols.json loads");
-        assert_eq!(ix.library.symbols.len(), 513);
+        assert_eq!(ix.library.symbols.len(), 508);
         assert_eq!(ix.categories.len(), 18);
         assert_eq!(ix.categories[0].key, "caddillo-doors-windows");
-        assert_eq!(ix.categories[0].items.len(), 34);
+        assert_eq!(ix.categories[0].items.len(), 29);
         assert!(ix
             .categories
             .iter()
             .any(|c| c.key == "fire" && c.items.len() == 119));
         assert_eq!(ix.favorites.len(), 18);
-        assert_eq!(ix.favorites[0].label, "Door Swing 36");
+        assert_eq!(ix.favorites[0].label, "Door 36 Left Swing");
         // Plain category names (no brand), merged CADdillo categories, and
         // retired duplicates replaced through aliases
         // (tools/symbol-curation.json, 2026-11-17).
@@ -715,8 +731,8 @@ mod tests {
         assert!(ix.by_id("kitchen/refrigerator-36in").is_none());
         assert_eq!(
             ix.library.aliases.len(),
-            68,
-            "retired duplicates, plus the old double garage door"
+            73,
+            "retired duplicates, the old double garage door and five generic swing doors"
         );
         assert_eq!(
             ix.library.aliases["kitchen/refrigerator-36in"],
