@@ -328,12 +328,77 @@ mod tests {
             return;
         };
         let library = SymbolLibrary::load(&path).expect("library loads");
-        assert_eq!(library.symbols.len(), 503);
-        assert_eq!(library.symbol_count, 503);
+        assert_eq!(library.symbols.len(), 508);
+        assert_eq!(library.symbol_count, 508);
         assert_eq!(library.categories.len(), 19);
         assert_eq!(library.default_favorites.len(), 18);
         assert_eq!(library.version, 1);
-        assert_eq!(library.symbol_count(), 503);
+        assert_eq!(library.symbol_count(), 508);
+    }
+
+    #[test]
+    fn single_doors_offer_both_swings_in_the_same_wall_opening() {
+        let library = SymbolLibrary::load(&real_library_path().unwrap()).unwrap();
+        let category = library
+            .categories
+            .iter()
+            .find(|c| c.key == "caddillo-doors-windows")
+            .unwrap();
+        for width in [26, 28, 30, 32, 36] {
+            let old_id = format!("caddillo/door-swing-{width}");
+            let left_id = format!("custom/door-swing-{width}-left");
+            let right_id = format!("custom/door-swing-{width}-right");
+            let left = &library.symbols[&left_id];
+            let right = &library.symbols[&right_id];
+            assert!(
+                category.symbol_ids.contains(&left_id) && category.symbol_ids.contains(&right_id)
+            );
+            assert!(
+                !library.symbols.contains_key(&old_id),
+                "Generic swing doors must be retired"
+            );
+            assert_eq!(library.aliases[&old_id], left_id);
+            assert_eq!(left.wall_gap_width, right.wall_gap_width);
+            assert_eq!(left.wall_gap_alignment, right.wall_gap_alignment);
+            assert_eq!(left.wall_snap, right.wall_snap);
+            assert!(left.label.contains("Left") && right.label.contains("Right"));
+            assert_eq!(left.geometry.len(), right.geometry.len());
+            for (a, b) in left.geometry.iter().zip(&right.geometry) {
+                assert_eq!(a.entity_type, b.entity_type);
+                for (p, q) in a.vertices.iter().flatten().zip(b.vertices.iter().flatten()) {
+                    assert!((q.x - (f64::from(width) - p.x)).abs() < 1e-9);
+                    assert_eq!(p.y, q.y);
+                }
+                for (p, q) in [(a.start_point, b.start_point), (a.end_point, b.end_point)] {
+                    if let (Some(p), Some(q)) = (p, q) {
+                        assert!((q.x - (f64::from(width) - p.x)).abs() < 1e-9);
+                        assert_eq!(p.y, q.y);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn removing_generic_swing_doors_keeps_other_door_types() {
+        let library = SymbolLibrary::load(&real_library_path().unwrap()).unwrap();
+        for id in [
+            "caddillo/door-pocket-32",
+            "caddillo/door-bifold-48",
+            "caddillo/door-bifold-60",
+            "caddillo/door-bifold-72",
+            "caddillo/door-bifold-96",
+            "custom/door-bypass-48",
+            "custom/door-bypass-60",
+            "caddillo/door-bypass-72",
+            "custom/door-bypass-96",
+            "caddillo/door-double-72",
+            "caddillo/door-double-acting-30",
+            "caddillo/door-double-acting-36",
+            "caddillo/door-double-acting-42",
+        ] {
+            assert!(library.symbols.contains_key(id), "Door type removed: {id}");
+        }
     }
 
     #[test]
@@ -490,7 +555,7 @@ mod tests {
         if let Some(path) = real_library_path() {
             assert_eq!(resolve(Some(&path)), path);
             let library = SymbolLibrary::load_resolved(Some(&path)).expect("load_resolved");
-            assert_eq!(library.symbols.len(), 503);
+            assert_eq!(library.symbols.len(), 508);
         }
         // With no file anywhere, resolution still returns a usable candidate path.
         let fallback = resolve(None);

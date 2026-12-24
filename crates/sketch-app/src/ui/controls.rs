@@ -20,7 +20,7 @@ use crate::statusbar::{PitchOption, StatusMsg};
 use crate::ui::fonts::{BARLOW, BARLOW_MEDIUM, BARLOW_SEMIBOLD, BSC_SEMIBOLD};
 use crate::ui::kit;
 use crate::ui::layout::{
-    DrawingChrome, SizeClass, CHROME_GAP, CHROME_INSET, CONTROL_LANE_W, STATUS_STRIP_H, VIEW_ROW_H,
+    DrawingChrome, SizeClass, CHROME_GAP, CHROME_INSET, CONTROL_LANE_W, VIEW_ROW_H,
 };
 use crate::ui::tokens::{
     self, Density, FOCUS_RING_WIDTH, RADIUS_CONTROL, RADIUS_DIALOG, SPACE_1, SPACE_2, TEXT_11,
@@ -136,9 +136,8 @@ pub fn view_row<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     .into()
 }
 
-/// Wide status strip directly above the dock, between the left and right
-/// panels. Shows contextual drawing guidance and the active page.
-pub fn status_strip<'a>(app: &'a App, _d: Density) -> Element<'a, Message> {
+/// Contextual guidance and page/area information for the existing tool dock.
+pub fn dock_status(app: &App) -> (String, String) {
     let selected =
         if app.view.mode == crate::view_state::Mode::Select && app.selection.polys.len() == 1 {
             app.drawing
@@ -159,72 +158,17 @@ pub fn status_strip<'a>(app: &'a App, _d: Density) -> Element<'a, Message> {
             format!("{label} selected")
         },
     );
-    let page = app.pages.page_name(app.pages.current);
-    let right_text = selected.map_or_else(
-        || format!("{page}  ·  {}%", app.view.zoom_percent()),
-        |p| format!("Net area  {}", app.drawing.options.units.area(p.area)),
-    );
-    let mut status = row![];
-    if matches!(
-        app.view.mode,
-        crate::view_state::Mode::DrawExterior | crate::view_state::Mode::DrawInterior
-    ) && !app.drawing.hud.down
-        && app.drawing.buffer.is_empty()
-    {
-        status = status.push(
-            text("pen up")
-                .font(BSC_SEMIBOLD)
-                .size(TEXT_12)
-                .color(tokens::link()),
-        );
-    }
-    container(
-        status
-            .push(
-                container(
-                    text(guidance)
-                        .font(BARLOW_MEDIUM)
-                        .size(TEXT_12)
-                        .color(tokens::text())
-                        .width(Length::Fill)
-                        .wrapping(iced::widget::text::Wrapping::None),
-                )
-                .width(Length::Fill)
-                .clip(true),
+    let right = selected.map_or_else(
+        || {
+            format!(
+                "{} · {}%",
+                app.pages.page_name(app.pages.current),
+                app.view.zoom_percent()
             )
-            .push(
-                container(
-                    text(right_text)
-                        .font(BSC_SEMIBOLD)
-                        .size(TEXT_12)
-                        .color(if selected.is_some() {
-                            tokens::link()
-                        } else {
-                            tokens::muted()
-                        })
-                        .wrapping(iced::widget::text::Wrapping::None),
-                )
-                .max_width(180)
-                .clip(true),
-            )
-            .spacing(SPACE_2)
-            .align_y(Alignment::Center)
-            .width(Length::Fill),
-    )
-    .width(Length::Fill)
-    .height(Length::Fixed(STATUS_STRIP_H))
-    .padding([0.0, 14.0])
-    .align_y(Alignment::Center)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(tokens::panel())),
-        border: Border {
-            color: tokens::rule(),
-            width: 1.0,
-            ..Border::default()
         },
-        ..container::Style::default()
-    })
-    .into()
+        |p| format!("Net area {}", app.drawing.options.units.area(p.area)),
+    );
+    (guidance, right)
 }
 
 /// Drawing overlays inside the canvas stack. Wide places the fixed view row
