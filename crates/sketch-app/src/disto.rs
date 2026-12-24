@@ -1,9 +1,10 @@
-//! Leica DISTO BLE connection and measurement input -
+//! Laser (Leica DISTO, MILESEEY S50) BLE connection and measurement input -
 //! `SketchApp.connectDisto` (sketch-app.js:5449).
 //!
 //! Native implementation of the leica-disto-ble skill's measured E7500i/D510
 //! protocol: subscribe to Leica distance indications, float32 LE metres.
 //! Standard stages keyboard input; Continuous uses the previous heading.
+//! The MILESEEY S50 shares this path; only discovery and decoding differ.
 //! Native radio behavior remains unverified on hardware. Tests use no radio.
 
 /// A device the scan found.
@@ -40,12 +41,21 @@ impl Device {
             .as_deref()
             .is_some_and(|n| n.to_ascii_uppercase().contains("DISTO"))
     }
+
+    /// The name alone identifies a supported laser.
+    fn is_laser(&self) -> bool {
+        self.is_disto()
+            || self
+                .name
+                .as_deref()
+                .is_some_and(sketch_core::mileseey::is_mileseey_name)
+    }
 }
 
-/// Named devices first (DISTO ones at the very top), the rest by name.
+/// Named devices first (known lasers at the very top), the rest by name.
 pub fn sort_devices(devices: &mut [Device]) {
     devices.sort_by(|a, b| {
-        let key = |d: &Device| (!d.is_disto(), d.name.is_none(), d.display().to_lowercase());
+        let key = |d: &Device| (!d.is_laser(), d.name.is_none(), d.display().to_lowercase());
         key(a).cmp(&key(b))
     });
 }
@@ -467,16 +477,17 @@ mod tests {
     }
 
     #[test]
-    fn devices_sort_disto_first_then_named_then_unnamed() {
+    fn devices_sort_lasers_first_then_named_then_unnamed() {
         let mut v = vec![
             dev("1", None),
             dev("2", Some("Headset")),
             dev("3", Some("DISTO D2")),
             dev("4", Some("Beacon")),
+            dev("5", Some("S50_1234")),
         ];
         sort_devices(&mut v);
         let order: Vec<&str> = v.iter().map(|d| d.id.as_str()).collect();
-        assert_eq!(order, vec!["3", "4", "2", "1"]);
+        assert_eq!(order, vec!["3", "5", "4", "2", "1"]);
     }
 
     #[test]

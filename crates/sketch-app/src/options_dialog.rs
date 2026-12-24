@@ -28,6 +28,7 @@ pub(crate) const ROUNDING_MODES: &[(&str, &str)] = &[
     ("nearestHalf", "Nearest Half"),
     ("nearestHundredth", "Nearest Hundredth"),
     ("nearestTenth", "Nearest Tenth"),
+    ("nearestInch", "Nearest Inch"),
     ("nearestWhole", "Nearest Whole"),
 ];
 pub(crate) const DRAWING_MODES: &[(&str, &str)] =
