@@ -1,6 +1,10 @@
-Sketchy 0.5.2 - Windows x64 (refreshed)
+Sketchy 0.5.3 - Windows x64
 
-The refreshed MSI can replace an existing 0.5.2 installation in place.
+New: MILESEEY S50 and S50C laser input, alongside Leica DISTO, and Nearest Inch
+measurement rounding. The MILESEEY support has not been tested with a real
+laser. Check the first few lengths against its screen, and read DISTO.md.
+
+Also included, from 0.5.2:
 
 The drawing canvas gains the space previously used by the status bar. Symbol
 flips support undo and save/reopen. Doors keep their wall cut-outs when placed,
