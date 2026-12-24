@@ -371,12 +371,16 @@ impl Guide {
                     self.topic = INTEGRATION_TOPIC;
                 }
             }
+            #[cfg(windows)]
             GuideMsg::ReviewPage(index) => {
                 let count = self.sketch_preview.len();
                 if count > 0 {
                     self.review_page = index.min(count - 1);
                 }
             }
+            // The report preview (and its page list) exists only on Windows.
+            #[cfg(not(windows))]
+            GuideMsg::ReviewPage(_) => {}
             GuideMsg::Close => {
                 self.open = false;
                 self.review_open = false;

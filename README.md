@@ -10,7 +10,7 @@ open alternative to legacy closed ecosystems — and to build that together in t
 anyone can contribute.
 
 Runs on **Windows**, **macOS** (Apple Silicon), **Android**, and the
-**[web](https://garmonbz.github.io/Sketch-Rust)**. Windows is the primary desktop
+**[web](https://garmonbz.github.io/Sketchy/)**. Windows is the primary desktop
 build. macOS packaging: [docs/MACOS.md](docs/MACOS.md).
 
 ![Sketchy with the Fallingwater demo: first floor, terraces, entry loggia and bridge over Bear Run, with the Areas list and its totals on the left](docs/images/sketch-rust.png)
@@ -28,7 +28,7 @@ https://github.com/user-attachments/assets/5767feaf-b999-4956-9af4-920c3b21f0ee
 ## Install
 
 **Downloads:** [GitHub Releases](https://github.com/GarmonBz/Sketch-Rust/releases)
-· **[Try the web app](https://garmonbz.github.io/Sketch-Rust)** (no install)
+· **[Try the web app](https://garmonbz.github.io/Sketchy/)** (no install)
 
 | Platform | Asset (from [Releases](https://github.com/GarmonBz/Sketch-Rust/releases)) | What to do |
 |---|---|---|

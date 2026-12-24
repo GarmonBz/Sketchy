@@ -23,6 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve GitHub Pages URL
+        id: pages
+        uses: actions/configure-pages@v5
       - name: Set up Rust
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
@@ -31,7 +34,9 @@ jobs:
       - name: Install Trunk
         uses: jetli/trunk-action@v0.5.0
       - name: Build WASM bundle
-        run: trunk build --release --public-url /Sketch-Rust/
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: trunk build --release --public-url "${PAGES_BASE_PATH%/}/"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
