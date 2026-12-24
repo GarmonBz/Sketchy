@@ -196,7 +196,7 @@ pub struct Options {
     // Hardware
     pub disto_discovery: String, // automatic | manual
     pub disto_com_port: String,
-    pub disto_rounding: String, // none | nearestHalf | nearestHundredth | nearestTenth | nearestWhole
+    pub disto_rounding: String, // none | nearestHalf | nearestHundredth | nearestTenth | nearestInch | nearestWhole
     pub disto_drawing_mode: String, // standard | continuous
 
     // System

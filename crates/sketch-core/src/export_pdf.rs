@@ -1287,16 +1287,31 @@ fn draw_sketch_geometry(
         (x0 + sx, box_top_pdf_y - sy)
     };
     // Polygon fills + outlines.
+    let gaps: Vec<_> = page
+        .lines
+        .iter()
+        .flat_map(|line| crate::solids::gap_segments(line.start, line.end, &line.openings))
+        .collect();
     for poly in &page.polygons {
         if poly.points.len() < 3 {
             continue;
         }
-        let ring: Vec<(f64, f64)> = flattened_points(poly).iter().map(|p| to_pdf(*p)).collect();
-        content.ops.push(Op::Polyline {
-            points: ring.clone(),
-            closed: true,
-            fill: false,
-        });
+        let ring = flattened_points(poly);
+        if let Some(parts) = crate::solids::cut_outline(&ring, &gaps) {
+            for part in parts {
+                content.ops.push(Op::Polyline {
+                    points: part.iter().map(|p| to_pdf(*p)).collect(),
+                    closed: false,
+                    fill: false,
+                });
+            }
+        } else {
+            content.ops.push(Op::Polyline {
+                points: ring.iter().map(|p| to_pdf(*p)).collect(),
+                closed: true,
+                fill: false,
+            });
+        }
         let _ = options;
     }
     // Wall strokes.
@@ -1314,7 +1329,7 @@ fn draw_sketch_geometry(
             _ => content.ops.push(Op::ResetDash),
         }
         let apex = curve_apex(line);
-        let points: Vec<(f64, f64)> = if apex.is_some() {
+        let paths: Vec<Vec<(f64, f64)>> = if apex.is_some() {
             // Flattened arc, matching the report renderer's linePath.
             let faux_poly = crate::export_model::ExportPolygon {
                 points: vec![line.start, line.end],
@@ -1327,10 +1342,10 @@ fn draw_sketch_geometry(
                 ],
                 ..Default::default()
             };
-            flattened_points(&faux_poly)
+            vec![flattened_points(&faux_poly)
                 .iter()
                 .map(|p| to_pdf(*p))
-                .collect()
+                .collect()]
         } else {
             let runs: Vec<(f64, f64)> = if line.openings.is_empty() {
                 vec![(0.0, 1.0)]
@@ -1338,7 +1353,7 @@ fn draw_sketch_geometry(
                 line.openings.clone()
             };
             runs.iter()
-                .flat_map(|(start, end)| {
+                .map(|(start, end)| {
                     vec![
                         to_pdf(Pt::new(
                             line.start.x + (line.end.x - line.start.x) * start,
@@ -1352,12 +1367,14 @@ fn draw_sketch_geometry(
                 })
                 .collect()
         };
-        if points.len() >= 2 {
-            content.ops.push(Op::Polyline {
-                points,
-                closed: false,
-                fill: false,
-            });
+        for points in paths {
+            if points.len() >= 2 {
+                content.ops.push(Op::Polyline {
+                    points,
+                    closed: false,
+                    fill: false,
+                });
+            }
         }
     }
     content.ops.push(Op::ResetDash);
@@ -1900,5 +1917,45 @@ mod tests {
         assert!(text.contains("1.0000 w"));
         // Dashed -> [8.00 5.00] 0 d.
         assert!(text.contains("[8.00 5.00] 0 d"));
+    }
+
+    #[test]
+    fn pdf_wall_and_area_strokes_leave_the_door_opening_clear() {
+        let mut page = rect_page();
+        page.lines[0].openings = vec![(0., 0.25), (0.4, 1.)];
+        let fit = make_transform(&page, 300.);
+        let (hole_x, hole_y) = fit.point(Pt::new(6.5, 0.));
+        let hole_y = 400. - hole_y;
+        let mut content = Content::new();
+        draw_sketch_geometry(
+            &mut content,
+            &page,
+            &ExportOptions::default(),
+            400.,
+            300.,
+            0.,
+            0.,
+        );
+        let mut segments = 0;
+        for op in &content.ops {
+            if let Op::Polyline { points, closed, .. } = op {
+                let mut points = points.clone();
+                if *closed {
+                    points.push(points[0]);
+                }
+                for pair in points.windows(2) {
+                    segments += 1;
+                    let (a, b) = (pair[0], pair[1]);
+                    assert!(
+                        (a.1 - hole_y).abs() > 1e-6
+                            || (b.1 - hole_y).abs() > 1e-6
+                            || hole_x < a.0.min(b.0)
+                            || hole_x > a.0.max(b.0),
+                        "A PDF stroke crosses the opening: {a:?} -> {b:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(segments, 7, "five area edges and two wall runs");
     }
 }

@@ -1,5 +1,47 @@
 # Sketch Rust — STATUS ledger
 
+0.5.2 refresh: door cut-outs now fit within straight wall ends when placed or
+dragged, including flipped and offset openings. Handing flips reflect about
+the opening centre, updating the hinge anchor and saved wall fraction while
+keeping the gap fixed; wall-side flips keep the same opening too. Area
+outlines skip hosted openings on canvas and in SVG/PDF, while the closed area
+geometry and measurements stay intact. PDF wall runs are separate strokes so
+the exporter cannot draw a connecting line across the gap.
+
+The five generic Door Swing definitions (26, 28, 30, 32 and 36 in) are retired
+in favor of their Left Swing equivalents. The catalog holds 508 definitions;
+all ten Left/Right Swing doors and all other definitions are unchanged.
+Aliases preserve saved placements and resolve personal/default favorites.
+Curation regenerates the same catalog from 0.5.2 and is idempotent.
+Gate (Windows, software renderer): all 84 `e2e_next` cases passed in the full
+app run. After the final alias/favorites changes, `cargo test --workspace
+--no-default-features --offline --locked -- --test-threads=1 --skip e2e_next`
+passed 772 tests, 0 failed, 3 ignored. The five door regressions include a
+rendered-pixel check of a defined area's opening and legacy-id/favorites
+save/reopen. Strict workspace Clippy, formatting and the default GPU release
+build passed. A structural catalog audit verified exactly five removals and
+identical definitions for every remaining symbol.
+The refreshed MSI also detects and replaces an existing 0.5.2 installation.
+
+0.5.2 fixes Sketchy issues #24 and #25. The desktop canvas gains 44 logical
+pixels of height by removing its status row; Ready, drawing guidance, the
+pen-up indicator, page/zoom and selected-area totals use the existing tool
+dock. Long guidance has a tooltip. Both right-click symbol flips now work,
+bank an undo step and survive save/reopen. Free symbols reflect across canvas
+axes; hosted openings reflect across local wall axes and retain the explicit
+side choice when following wall edits. The catalog adds left/right swing
+doors in 26, 28, 30, 32 and 36 in (513 symbols), preserving the existing
+definitions, favorites and aliases. Curation regenerates both hands. Release
+notes are in `docs/RELEASE_0.5.2.md`.
+Gate (Windows, software renderer): `cargo test --workspace
+--no-default-features --offline --locked -- --test-threads=1` — 846 passed,
+0 failed, 3 ignored. After equivalent Boolean-expression lint cleanups,
+`cargo clippy --workspace --all-targets --no-default-features --offline
+--locked -- -D warnings` and `cargo fmt --all --check` are clean. Reviewed
+headless screenshots at 1920 px desktop and 1100 px Touch widths, plus the
+door picker. Curation is idempotent and preserves all existing definitions,
+favorites and aliases. No native-window smoke or installer build was run.
+
 0.3.22 saves tape measurements with the sketch (user's choice after 0.3.21).
 Each page keeps its own in a new `tapeMeasurements` key, written only when there
 are some; a line still being taped is saved once it has two points. `.skx` and

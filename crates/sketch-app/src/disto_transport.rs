@@ -1,4 +1,5 @@
-//! Native Leica GATT transport. Tests substitute a radio-free transport.
+//! Native laser GATT transport. It subscribes and listens, and never writes
+//! commands to the instrument. Tests substitute a radio-free transport.
 use super::{Device, Failure, RadioEvent};
 use btleplug::api::{
     Central, CharPropFlags, Characteristic, Manager as _, Peripheral as _, ScanFilter,
@@ -10,6 +11,7 @@ use iced::futures::{
     FutureExt, Stream, StreamExt,
 };
 use sketch_core::disto::{parse_meters, LEICA_DISTANCE, LEICA_SERVICE};
+use sketch_core::mileseey::{MileseeyDecoder, MILESEEY_DISTANCE, MILESEEY_SERVICE};
 use std::{
     pin::Pin,
     sync::{
@@ -28,9 +30,44 @@ enum Cmd {
 
 static SESSION: AtomicU64 = AtomicU64::new(0);
 
+/// How the connected instrument encodes its readings.
+enum Decoder {
+    Leica,
+    Mileseey(MileseeyDecoder),
+}
+
+impl Decoder {
+    /// The decoder for a characteristic that carries distances.
+    fn for_characteristic(c: &Characteristic) -> Option<Self> {
+        let (service, id) = (c.service_uuid.to_string(), c.uuid.to_string());
+        match (service.as_str(), id.as_str()) {
+            (LEICA_SERVICE, LEICA_DISTANCE) => Some(Self::Leica),
+            (MILESEEY_SERVICE, MILESEEY_DISTANCE) => {
+                Some(Self::Mileseey(MileseeyDecoder::default()))
+            }
+            _ => None,
+        }
+    }
+
+    fn default_name(&self) -> &'static str {
+        match self {
+            Self::Leica => "DISTO",
+            Self::Mileseey(_) => "MILESEEY",
+        }
+    }
+
+    fn push(&mut self, value: &[u8]) -> Vec<f64> {
+        match self {
+            Self::Leica => parse_meters(value).into_iter().collect(),
+            Self::Mileseey(decoder) => decoder.push(value),
+        }
+    }
+}
+
 struct Link {
     peripheral: Peripheral,
     characteristic: Characteristic,
+    decoder: Decoder,
     values: Pin<Box<dyn Stream<Item = ValueNotification> + Send>>,
     session: u64,
 }
@@ -109,13 +146,15 @@ async fn run(mut commands: mpsc::UnboundedReceiver<Cmd>) {
                 let _ = reply.send(result);
             }
             Wake::Value(Some(value)) => {
-                let active = link.as_ref().expect("value requires a link");
+                let active = link.as_mut().expect("value requires a link");
                 if SESSION.load(Ordering::SeqCst) == active.session
                     && value.uuid == active.characteristic.uuid
                 {
-                    if let (Some(meters), Some(sender)) = (parse_meters(&value.value), &events) {
-                        let _ = sender
-                            .unbounded_send((active.session, RadioEvent::Measurement(meters)));
+                    for meters in active.decoder.push(&value.value) {
+                        if let Some(sender) = &events {
+                            let _ = sender
+                                .unbounded_send((active.session, RadioEvent::Measurement(meters)));
+                        }
                     }
                 }
             }
@@ -180,7 +219,7 @@ async fn scan(
                 id: peripheral.id().to_string(),
                 name: props.local_name,
             };
-            if manual || leica || device.is_disto() {
+            if manual || leica || device.is_laser() {
                 out.push(device);
             }
         }
@@ -198,15 +237,15 @@ async fn connect(id: &str, session: u64, known: &[Peripheral]) -> Result<(String
     let setup = async {
         peripheral.connect().await.map_err(failed)?;
         peripheral.discover_services().await.map_err(failed)?;
-        let characteristic = peripheral
+        // The MILESEEY service is generic, so a Leica match always wins.
+        let (characteristic, decoder) = peripheral
             .characteristics()
             .into_iter()
-            .find(|c| {
-                c.service_uuid.to_string() == LEICA_SERVICE && c.uuid.to_string() == LEICA_DISTANCE
-            })
+            .filter_map(|c| Decoder::for_characteristic(&c).map(|decoder| (c, decoder)))
+            .min_by_key(|(_, decoder)| !matches!(decoder, Decoder::Leica))
             .ok_or_else(|| {
                 failed(
-                    "Leica distance service was not found; this device may not support DISTO BLE",
+                    "no supported distance service was found; this device may not be a Leica DISTO or MILESEEY S50",
                 )
             })?;
         if !characteristic
@@ -214,7 +253,7 @@ async fn connect(id: &str, session: u64, known: &[Peripheral]) -> Result<(String
             .intersects(CharPropFlags::INDICATE | CharPropFlags::NOTIFY)
         {
             return Err(failed(
-                "Leica distance characteristic cannot indicate or notify",
+                "the distance characteristic cannot indicate or notify",
             ));
         }
         let values = peripheral.notifications().await.map_err(failed)?;
@@ -227,12 +266,13 @@ async fn connect(id: &str, session: u64, known: &[Peripheral]) -> Result<(String
             .await
             .map_err(failed)?
             .and_then(|p| p.local_name)
-            .unwrap_or_else(|| "DISTO".into());
+            .unwrap_or_else(|| decoder.default_name().into());
         Ok((
             name,
             Link {
                 peripheral: peripheral.clone(),
                 characteristic,
+                decoder,
                 values,
                 session,
             },
@@ -248,7 +288,7 @@ async fn connect(id: &str, session: u64, known: &[Peripheral]) -> Result<(String
     };
     let result = iced::futures::select! {
         result = tokio::time::timeout(Duration::from_secs(90), setup).fuse() =>
-            result.unwrap_or_else(|_| Err(failed("connection timed out; move the DISTO closer or check the Bluetooth adapter"))),
+            result.unwrap_or_else(|_| Err(failed("connection timed out; move the laser closer or check the Bluetooth adapter"))),
         _ = cancelled.fuse() => Err(failed("connection cancelled")),
     };
     if result.is_err() {

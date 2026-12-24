@@ -368,7 +368,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 resize_el,
                 controls::view_row(app, d),
                 layout::drawing_stack(app.canvas_element(), drawing_overlays(app)),
-                controls::status_strip(app, d),
                 right_panel,
                 tray::dock_bar(app, d),
             )

@@ -31,7 +31,8 @@ pub fn buffer_text(value: f64) -> Option<String> {
 
 /// `distoRounding` — the Options dialog's Rounding select
 /// (`refs/ui-manager.js`: none / nearestHalf / nearestHundredth /
-/// nearestTenth / nearestWhole; default `'none'`).
+/// nearestTenth / nearestWhole; default `'none'`), plus the port's own
+/// nearestInch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DistoRounding {
     /// `none` (browser default): keep the measured distance as-is.
@@ -43,6 +44,8 @@ pub enum DistoRounding {
     NearestHundredth,
     /// `nearestTenth` — round to the nearest 0.1 ft.
     NearestTenth,
+    /// `nearestInch` — round to the nearest 1/12 ft, in metric sketches too.
+    NearestInch,
     /// `nearestWhole` — round to the nearest 1 ft.
     NearestWhole,
 }
@@ -55,6 +58,7 @@ impl DistoRounding {
             DistoRounding::NearestHalf => "nearestHalf",
             DistoRounding::NearestHundredth => "nearestHundredth",
             DistoRounding::NearestTenth => "nearestTenth",
+            DistoRounding::NearestInch => "nearestInch",
             DistoRounding::NearestWhole => "nearestWhole",
         }
     }
@@ -67,6 +71,7 @@ impl DistoRounding {
             "nearestHalf" => DistoRounding::NearestHalf,
             "nearestHundredth" => DistoRounding::NearestHundredth,
             "nearestTenth" => DistoRounding::NearestTenth,
+            "nearestInch" => DistoRounding::NearestInch,
             "nearestWhole" => DistoRounding::NearestWhole,
             _ => DistoRounding::None,
         }
@@ -96,12 +101,24 @@ pub fn round_distance(distance_ft: f64, rounding: DistoRounding) -> f64 {
         DistoRounding::NearestHalf => 0.5,
         DistoRounding::NearestHundredth => 0.01,
         DistoRounding::NearestTenth => 0.1,
+        DistoRounding::NearestInch => 1.0 / 12.0,
         DistoRounding::NearestWhole => 1.0,
     };
     if step == 0.0 {
         return distance_ft;
     }
     (distance_ft / step).round() * step
+}
+
+/// A reading in metres as rounded drawing feet. Rounding steps apply in the
+/// sketch's units, except an inch, which is an inch in a metric sketch too.
+pub fn measurement_feet(meters: f64, metric: bool, rounding: DistoRounding) -> f64 {
+    const METERS_PER_FOOT: f64 = 0.3048;
+    if metric && rounding != DistoRounding::NearestInch {
+        round_distance(meters, rounding) / METERS_PER_FOOT
+    } else {
+        round_distance(meters / METERS_PER_FOOT, rounding)
+    }
 }
 
 /// `distoDrawingMode` — Standard fills the keyboard buffer and waits for a
@@ -300,6 +317,7 @@ mod tests {
             "nearestHalf",
             "nearestHundredth",
             "nearestTenth",
+            "nearestInch",
             "nearestWhole",
         ] {
             assert_eq!(DistoRounding::parse(value).as_str(), value);
@@ -349,6 +367,20 @@ mod tests {
         // nearestWhole → 1 ft.
         assert_eq!(round_distance(12.49, DistoRounding::NearestWhole), 12.0);
         assert_eq!(round_distance(12.5, DistoRounding::NearestWhole), 13.0);
+    }
+
+    #[test]
+    fn nearest_inch_is_an_inch_in_both_unit_systems() {
+        // 1.7185 m is 5 ft 7.66 in, so 5 ft 8 in.
+        for metric in [false, true] {
+            let feet = measurement_feet(1.7185, metric, DistoRounding::NearestInch);
+            assert!((feet - 68.0 / 12.0).abs() < 1e-9);
+            assert_eq!(buffer_text(feet).as_deref(), Some("5.6667"));
+        }
+        // Other steps stay in the sketch's own units.
+        let tenth = DistoRounding::NearestTenth;
+        assert!((measurement_feet(1.7185, false, tenth) - 5.6).abs() < 1e-9);
+        assert!((measurement_feet(1.7185, true, tenth) - 1.7 / 0.3048).abs() < 1e-9);
     }
 
     #[test]

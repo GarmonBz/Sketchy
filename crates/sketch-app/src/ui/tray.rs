@@ -225,8 +225,8 @@ pub fn dock_card<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
 /// 12-tool group centred and all tools reachable without scrolling.
 pub fn dock_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     let center = dock_card(app, d);
-    let side = (app.window_size.width - DrawingChrome::for_app(app).tray_width - 24.0) * 0.5;
-    let tools: Element<'a, Message> = if side >= 132.0 {
+    let tools: Element<'a, Message> = {
+        let (guidance, page) = super::controls::dock_status(app);
         let name =
             TrayTool::ALL
                 .into_iter()
@@ -236,45 +236,81 @@ pub fn dock_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
                     TrayTool::Inner => "Interior wall",
                     _ => t.label(),
                 });
+        let guidance_text = container(
+            text(guidance.clone())
+                .font(BARLOW_MEDIUM)
+                .size(TEXT_12)
+                .width(Length::Fill)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .color(tokens::text()),
+        )
+        .width(Length::Fill)
+        .clip(true);
+        let status: Element<'a, Message> =
+            if matches!(app.view.mode, Mode::DrawExterior | Mode::DrawInterior)
+                && !app.drawing.hud.down
+                && app.drawing.buffer.is_empty()
+            {
+                row![
+                    text("pen up")
+                        .font(BSC_SEMIBOLD)
+                        .size(TEXT_12)
+                        .color(tokens::link()),
+                    guidance_text,
+                ]
+                .spacing(SPACE_1)
+                .align_y(Alignment::Center)
+                .width(Length::Fill)
+                .into()
+            } else {
+                guidance_text.into()
+            };
+        let status = kit::tooltip(status, guidance, Position::Top);
         let left = column![
-            text(crate::identity::display_name().to_uppercase())
-                .font(BSC_SEMIBOLD)
-                .size(TEXT_11)
-                .color(tokens::muted()),
+            status,
             text(format!("Tool · {name}"))
                 .font(BARLOW_SEMIBOLD)
-                .size(14)
-                .color(tokens::text())
+                .size(TEXT_11)
+                .width(Length::Fill)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .color(tokens::muted())
         ]
         .spacing(4);
         let right = column![
-            text("SHORTCUTS")
+            kit::tooltip(
+                container(
+                    text(page.clone())
+                        .font(BSC_SEMIBOLD)
+                        .size(TEXT_12)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .color(tokens::text()),
+                )
+                .clip(true),
+                page,
+                Position::Top,
+            ),
+            text("F1 Key guide")
                 .font(BSC_SEMIBOLD)
                 .size(TEXT_11)
                 .color(tokens::muted()),
-            text("F1   Key guide")
-                .font(BARLOW_MEDIUM)
-                .size(TEXT_12)
-                .color(tokens::text())
         ]
         .spacing(4)
         .align_x(Alignment::End);
         row![
-            container(left).width(Length::Fill).padding([0, 10]),
+            container(left)
+                .width(Length::Fill)
+                .padding([0, 10])
+                .clip(true),
             center,
             container(right)
                 .width(Length::Fill)
                 .align_x(Alignment::End)
                 .padding([0, 10])
+                .clip(true)
         ]
         .align_y(Alignment::Center)
         .width(Length::Fill)
         .into()
-    } else {
-        container(center)
-            .width(Length::Fill)
-            .align_x(Alignment::Center)
-            .into()
     };
     container(tools)
         .width(Length::Fill)
