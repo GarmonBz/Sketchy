@@ -175,6 +175,9 @@ pub enum Message {
     ToastExpired(u64),
     /// The window's logical size changed.
     WindowResized(Size),
+    /// Look whether another program holds this window now.
+    CheckDocked,
+    Docked(bool),
     /// Status bar and toolbar view commands.
     Status(statusbar::StatusMsg),
     /// A Select-mode press: starts the pointer's marquee when it missed.
@@ -2330,17 +2333,19 @@ impl App {
         // off the path below, which ends a pending dock click and repaints
         // the canvas.
         match &message {
-            Message::Maximized(_) | Message::WindowMoved(_) => {
+            Message::Maximized(_) | Message::WindowMoved(_) | Message::CheckDocked => {
                 return self.update_inner(message);
             }
+            Message::Docked(docked) if *docked == self.ui.docked => return Task::none(),
             Message::WindowResized(size)
                 if *size == self.window_size && !self.recenter_on_resize =>
             {
                 self.last_window_size = Some(*size);
-                return match self.window {
+                let maximized = match self.window {
                     Some(id) => window::is_maximized(id).map(Message::Maximized),
                     None => Task::none(),
                 };
+                return Task::batch([maximized, self.check_docked()]);
             }
             Message::OpenStartupFile if STARTUP_FILE.lock().is_ok_and(|file| file.is_none()) => {
                 return Task::none();
@@ -2401,10 +2406,11 @@ impl App {
                 | Message::Wheel { shift: false, .. }
                 | Message::Pinch { .. }
                 | Message::WindowResized(_)
+                | Message::Docked(_)
                 | Message::AutoSaveTick
         );
         self.invalidate_canvas();
-        let resizing_window = matches!(&message, Message::WindowResized(_));
+        let resizing_window = matches!(&message, Message::WindowResized(_) | Message::Docked(_));
         let canvas_before = self.canvas_rect();
         let pinned_before = ui::layout::pinned_insert_active(self);
         let task = self.update_inner(message);
@@ -2496,6 +2502,41 @@ impl App {
         {
             window::monitor_size(id)
         }
+    }
+
+    /// Asks the window whether another program holds it.
+    fn docked_now(&self) -> Task<Message> {
+        #[cfg(windows)]
+        if let Some(id) = self.window {
+            return window::run(id, platform::is_docked).map(Message::Docked);
+        }
+        Task::none()
+    }
+
+    /// The same now and once more shortly after: taking the window in and
+    /// letting it go move or resize it, but not always as their last step.
+    fn check_docked(&mut self) -> Task<Message> {
+        if !cfg!(windows) || self.window.is_none() {
+            return Task::none();
+        }
+        if std::mem::replace(&mut self.ui.docked_check_waits, true) {
+            return self.docked_now();
+        }
+        let later = Task::perform(
+            async {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let (tx, rx) = iced::futures::channel::oneshot::channel();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(700));
+                        let _ = tx.send(());
+                    });
+                    let _ = rx.await;
+                }
+            },
+            |()| Message::CheckDocked,
+        );
+        Task::batch([self.docked_now(), later])
     }
 
     fn update_inner(&mut self, message: Message) -> Task<Message> {
@@ -3223,10 +3264,11 @@ impl App {
                     return Task::none();
                 }
                 self.last_window_pos = Some(position);
-                match self.window {
+                let maximized = match self.window {
                     Some(id) => window::is_maximized(id).map(Message::Maximized),
                     None => Task::none(),
-                }
+                };
+                Task::batch([maximized, self.check_docked()])
             }
             Message::FileDropped(path) => {
                 if !is_sketch_file(&path) {
@@ -3350,7 +3392,11 @@ impl App {
                     }
                     self.ui.pad_drag_last = Some(p);
                 } else if self.ui.ledger_resizing {
-                    self.ui.ledger_width = Some(ui::ledger::clamp_width(p.x, viewport_w));
+                    self.ui.ledger_width = Some(ui::ledger::clamp_width(
+                        p.x,
+                        viewport_w,
+                        ui::layout::density(self).ledger_w(),
+                    ));
                     self.sync_canvas();
                 } else {
                     self.dock.drag_to(p.x, viewport_w);
@@ -3470,10 +3516,22 @@ impl App {
                 // Maximize, restore, snap and a title-bar drag out of the
                 // maximized state all resize the window, so this keeps the
                 // title bar's maximize/restore icon in step with all of them.
-                match self.window {
+                let maximized = match self.window {
                     Some(id) => window::is_maximized(id).map(Message::Maximized),
                     None => Task::none(),
+                };
+                Task::batch([maximized, self.check_docked()])
+            }
+            Message::CheckDocked => {
+                self.ui.docked_check_waits = false;
+                self.docked_now()
+            }
+            Message::Docked(docked) => {
+                if self.ui.docked != docked {
+                    self.ui.docked = docked;
+                    self.sync_canvas();
                 }
+                Task::none()
             }
             Message::Status(m) => self.status(m),
             Message::FenceStart(x, y) => {
@@ -11615,10 +11673,10 @@ impl App {
             if let Some(w) = sb.get("width").and_then(|v| v.as_f64()) {
                 self.dock.width = Some(dock::clamp_width(w as f32, self.window_size.width));
             }
-            self.ui.ledger_width = sb
-                .get("ledgerWidth")
-                .and_then(|v| v.as_f64())
-                .map(|w| ui::ledger::clamp_width(w as f32, self.window_size.width));
+            self.ui.ledger_width = sb.get("ledgerWidth").and_then(|v| v.as_f64()).map(|w| {
+                let least = ui::ledger::SLIM_MIN_W;
+                ui::ledger::clamp_width(w as f32, self.window_size.width, least)
+            });
         }
         if let Some(labels) = s.get("textLibraryLabels") {
             self.dock.text_labels = labels
@@ -11761,6 +11819,7 @@ impl App {
         let resize = window::resize_events().map(|(_, size)| Message::WindowResized(size));
         let window_events = event::listen_with(|event, _status, _window| match event {
             Event::Window(window::Event::Moved(position)) => Some(Message::WindowMoved(position)),
+            Event::Window(window::Event::Focused) => Some(Message::CheckDocked),
             Event::Window(window::Event::FileDropped(path)) => Some(Message::FileDropped(path)),
             _ => None,
         });

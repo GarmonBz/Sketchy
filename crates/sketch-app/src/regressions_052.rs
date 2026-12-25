@@ -190,7 +190,10 @@ fn the_areas_panel_opens_at_its_narrowest_and_still_reads() {
         h.send(Message::LayerNewFolder);
         h.send(Message::LayerRenameCommit);
         let mut app = state(h);
-        assert_eq!(app.ui.effective_ledger_width(), crate::ui::ledger::MIN_W);
+        assert_eq!(
+            crate::ui::layout::areas_width(&app),
+            crate::ui::ledger::MIN_W
+        );
         assert_eq!(canvas_rect(&app).x, crate::ui::ledger::MIN_W);
         let folder = app.layers.items.iter().find(|l| l.is_group).unwrap();
         let (id, name) = (folder.id.clone(), folder.name.clone());
@@ -204,4 +207,97 @@ fn the_areas_panel_opens_at_its_narrowest_and_still_reads() {
         let locked = text_bounds(&app, size, &name).unwrap();
         assert!(locked.width < shown.width, "{d:?}: {locked:?}");
     }
+}
+
+/// Docked in another program, the full layout keeps one bar, a slim tool dock
+/// and narrower panels, and gives the rest to the drawing.
+#[test]
+fn a_docked_window_has_the_slim_layout() {
+    use crate::e2e_support::{harness_next_at, id_bounds, state};
+    use crate::ui::tokens::Density;
+    let size = iced::Size::new(1094., 536.);
+    let open = |size: iced::Size, docked: bool| {
+        let mut h = harness_next_at(size);
+        h.send(Message::FileDropped(crate::e2e_next::four_area_sketch()));
+        h.send(Message::Docked(docked));
+        h
+    };
+    let probe = state(open(size, true));
+    let area = probe.drawing.polygons[0].id;
+    for docked in [false, true] {
+        let mut h = open(size, docked);
+        h.screenshot_in("slim", &format!("plain-{docked}"));
+        let mut h = open(size, docked);
+        h.send(Message::CalcsArea(area));
+        h.screenshot_in("slim", &format!("area-{docked}"));
+    }
+
+    let mut h = open(size, true);
+    h.send(Message::CalcsArea(area));
+    let mut app = state(h);
+    let rect = canvas_rect(&app);
+    assert_eq!((rect.x, rect.y), (200., 36.));
+    assert_eq!((rect.width, rect.height), (662., 460.));
+    app.ui.docked = false;
+    let before = canvas_rect(&app);
+    assert_eq!((before.width, before.height), (594., 354.));
+
+    // Down to the narrowest full layout, with more pages and a long name, the
+    // last control stays inside the bar.
+    for w in [1000., 1094., 1280., 1920.] {
+        for long in [false, true] {
+            let size = iced::Size::new(w, 536.);
+            let mut h = open(size, true);
+            h.send(Message::Status(crate::statusbar::StatusMsg::PageAdd));
+            let mut app = state(h);
+            if long {
+                app.file_name = "1200 Longest Possible Street Name Northwest.json".into();
+            }
+            for id in ["export", "north-trigger", "menu"] {
+                let b = id_bounds(&app, size, id).unwrap_or_else(|| panic!("{id} at {w}"));
+                assert!(b.x >= 0. && b.x + b.width <= w - 7., "{id} at {w}: {b:?}");
+            }
+            let pan = id_bounds(&app, size, "tool-pan").unwrap();
+            assert!(pan.y >= 496. && pan.y + pan.height <= 536., "{pan:?}");
+        }
+    }
+
+    // Touch keeps its large targets, and a small window its own layouts.
+    let mut h = open(size, true);
+    h.send(Message::Ui(crate::ui::Msg::SetDensity(Density::Touch)));
+    assert_eq!(crate::ui::layout::density(&state(h)), Density::Touch);
+    let small = state(open(iced::Size::new(900., 536.), true));
+    assert_eq!(crate::ui::layout::density(&small), Density::Comfortable);
+}
+
+/// Editing a symbol's shape keeps its buttons beside a long name, and the
+/// rest of the slim bar.
+#[test]
+fn the_slim_bar_keeps_the_symbol_shape_buttons() {
+    use crate::e2e_support::{harness_next_at, id_bounds, state};
+    use crate::ui::{symbol_library::Msg as SymMsg, Msg as UiMsg};
+    let size = iced::Size::new(1000., 536.);
+    crate::symlib::with_temp_library(|| {
+        let mut h = harness_next_at(size);
+        h.send(Message::FileDropped(crate::e2e_next::four_area_sketch()));
+        h.send(Message::Docked(true));
+        h.send(Message::SelectAll);
+        for msg in [
+            SymMsg::OpenMakeFromSelection,
+            SymMsg::PromptText("Built-in desk with a very long name for the bar".into()),
+            SymMsg::SubmitPrompt,
+            SymMsg::EditShapeFocused,
+        ] {
+            h.send(Message::Ui(UiMsg::SymbolLibrary(msg)));
+        }
+        let app = state(h);
+        assert!(app.symbol_edit_session.is_some());
+        let save = id_bounds(&app, size, "symbol-shape-save").unwrap();
+        let north = id_bounds(&app, size, "north-trigger").unwrap();
+        assert!(
+            save.width >= 70. && save.x + save.width < north.x,
+            "{save:?}"
+        );
+        assert!(north.x + north.width <= 993., "{north:?}");
+    });
 }

@@ -205,12 +205,12 @@ pub fn panel<'a>(app: &'a App, d: Density, overlay: bool) -> Element<'a, Message
         .height(Length::Fill)
         .width(Length::Fill);
     let body = column![header, kit::divider(), inspector_content]
-        .spacing(SPACE_2)
+        .spacing(if d == Density::Slim { SPACE_1 } else { SPACE_2 })
         .width(Length::Fill)
         .height(Length::Fill);
 
     let mut box_el = container(body)
-        .padding(SPACE_3)
+        .padding(if d == Density::Slim { SPACE_2 } else { SPACE_3 })
         .height(Length::Fill)
         .style(move |_| container::Style {
             background: Some(Background::Color(tokens::panel())),
@@ -590,8 +590,13 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         .find(|s| s.starts_with(&format!("{code_val} - ")))
         .cloned();
 
-    let name_row = row![
-        kit::with_id(
+    let slim = d == Density::Slim;
+    let caption = |words: &'static str| {
+        slim.then(|| container(label_caption(words)).width(Length::Fixed(32.0)))
+    };
+    let name_row = row![]
+        .push(caption("Name"))
+        .push(kit::with_id(
             "area-name",
             container(kit::field(
                 FieldProps {
@@ -605,40 +610,61 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
                 d,
             ))
             .width(Length::Fill),
-        ),
-        kit::with_id(
-            "area-apply",
-            kit::text_button("Apply", Some(Message::AreaDialog(AreaDialogMsg::Apply)), d),
-        ),
-    ]
-    .spacing(SPACE_1)
-    .align_y(Alignment::Center)
-    .width(Length::Fill);
-
-    let type_row = row![
-        container(styled_pick_list(
-            code_options,
-            active_code_opt,
-            |v: String| {
-                Message::AreaDialog(AreaDialogMsg::Code(
-                    v.split(" - ").next().unwrap_or("").to_owned(),
-                ))
-            },
-            d,
         ))
-        .width(Length::Fill),
-        kit::with_id(
-            "area-type-chooser",
-            kit::text_button(
-                "Chooser",
-                Some(Message::AreaWorkflow(WorkflowMsg::Open(poly.id))),
+        .push(kit::with_id(
+            "area-apply",
+            if slim {
+                slim_action(
+                    "check",
+                    "Apply",
+                    false,
+                    Message::AreaDialog(AreaDialogMsg::Apply),
+                    d,
+                )
+            } else {
+                kit::text_button("Apply", Some(Message::AreaDialog(AreaDialogMsg::Apply)), d)
+            },
+        ))
+        .spacing(SPACE_1)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+
+    let type_row = row![]
+        .push(caption("Type"))
+        .push(
+            container(styled_pick_list(
+                code_options,
+                active_code_opt,
+                |v: String| {
+                    Message::AreaDialog(AreaDialogMsg::Code(
+                        v.split(" - ").next().unwrap_or("").to_owned(),
+                    ))
+                },
                 d,
-            ),
-        ),
-    ]
-    .spacing(SPACE_1)
-    .align_y(Alignment::Center)
-    .width(Length::Fill);
+            ))
+            .width(Length::Fill),
+        )
+        .push(kit::with_id(
+            "area-type-chooser",
+            if slim {
+                slim_action(
+                    "list-bullets",
+                    "Choose the area type",
+                    false,
+                    Message::AreaWorkflow(WorkflowMsg::Open(poly.id)),
+                    d,
+                )
+            } else {
+                kit::text_button(
+                    "Chooser",
+                    Some(Message::AreaWorkflow(WorkflowMsg::Open(poly.id))),
+                    d,
+                )
+            },
+        ))
+        .spacing(SPACE_1)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
 
     let counts_toward = counts_toward_label(app, &poly.kind);
     let comp = app.computed.get(&poly.id);
@@ -848,94 +874,134 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    let actions = column![
-        row![
-            action_btn(
-                "list-dashes",
-                "Attributes",
-                false,
-                Some(Message::OpenAreaAttributes(true)),
-                d,
-            ),
-            action_btn(
-                "selection-background",
-                "Auto-Subtract",
-                false,
-                Some(Message::ContextAction(Action::AutoSubtract)),
-                d,
-            ),
+    let slim_actions = || {
+        let act = |icon, label, msg| slim_action(icon, label, false, msg, d);
+        let menu = Message::ContextAction;
+        column![
+            row![
+                act(
+                    "list-dashes",
+                    "Attributes",
+                    Message::OpenAreaAttributes(true)
+                ),
+                act(
+                    "selection-background",
+                    "Auto-Subtract",
+                    menu(Action::AutoSubtract)
+                ),
+                act("arrows-left-right", "Flip H", menu(Action::FlipHorz)),
+                act("arrows-down-up", "Flip V", menu(Action::FlipVert)),
+                act("arrow-clockwise", "Rotate 90°", menu(Action::Rotate90)),
+            ]
+            .spacing(SPACE_1),
+            row![
+                act("copy", "Clone", menu(Action::CloneArea)),
+                act("arrow-line-up", "To front", Message::LayerBringToFront),
+                act("arrow-line-down", "To back", Message::LayerSendToBack),
+                act(
+                    "pencil-simple",
+                    "Reopen as walls",
+                    Message::AreaWorkflow(WorkflowMsg::Reopen)
+                ),
+                act("trash", "Delete", menu(Action::Delete)),
+            ]
+            .spacing(SPACE_1),
         ]
         .spacing(SPACE_1)
-        .width(Length::Fill),
-        row![
-            action_btn(
-                "arrows-left-right",
-                "Flip H",
-                false,
-                Some(Message::ContextAction(Action::FlipHorz)),
-                d,
-            ),
-            action_btn(
-                "arrows-down-up",
-                "Flip V",
-                false,
-                Some(Message::ContextAction(Action::FlipVert)),
-                d,
-            ),
+        .width(Length::Fill)
+    };
+    let actions = if slim {
+        slim_actions()
+    } else {
+        column![
+            row![
+                action_btn(
+                    "list-dashes",
+                    "Attributes",
+                    false,
+                    Some(Message::OpenAreaAttributes(true)),
+                    d,
+                ),
+                action_btn(
+                    "selection-background",
+                    "Auto-Subtract",
+                    false,
+                    Some(Message::ContextAction(Action::AutoSubtract)),
+                    d,
+                ),
+            ]
+            .spacing(SPACE_1)
+            .width(Length::Fill),
+            row![
+                action_btn(
+                    "arrows-left-right",
+                    "Flip H",
+                    false,
+                    Some(Message::ContextAction(Action::FlipHorz)),
+                    d,
+                ),
+                action_btn(
+                    "arrows-down-up",
+                    "Flip V",
+                    false,
+                    Some(Message::ContextAction(Action::FlipVert)),
+                    d,
+                ),
+            ]
+            .spacing(SPACE_1)
+            .width(Length::Fill),
+            row![
+                action_btn(
+                    "arrow-clockwise",
+                    "Rotate 90°",
+                    false,
+                    Some(Message::ContextAction(Action::Rotate90)),
+                    d,
+                ),
+                action_btn(
+                    "copy",
+                    "Clone",
+                    false,
+                    Some(Message::ContextAction(Action::CloneArea)),
+                    d,
+                ),
+            ]
+            .spacing(SPACE_1)
+            .width(Length::Fill),
+            row![
+                action_btn(
+                    "arrow-line-up",
+                    "To front",
+                    false,
+                    Some(Message::LayerBringToFront),
+                    d,
+                ),
+                action_btn(
+                    "arrow-line-down",
+                    "To back",
+                    false,
+                    Some(Message::LayerSendToBack),
+                    d,
+                ),
+            ]
+            .spacing(SPACE_1)
+            .width(Length::Fill),
+            row![
+                action_btn(
+                    "pencil-simple",
+                    "Reopen as walls",
+                    false,
+                    Some(Message::AreaWorkflow(WorkflowMsg::Reopen)),
+                    d,
+                ),
+                danger_btn("Delete", Message::ContextAction(Action::Delete), d),
+            ]
+            .spacing(SPACE_1)
+            .width(Length::Fill),
         ]
         .spacing(SPACE_1)
-        .width(Length::Fill),
-        row![
-            action_btn(
-                "arrow-clockwise",
-                "Rotate 90°",
-                false,
-                Some(Message::ContextAction(Action::Rotate90)),
-                d,
-            ),
-            action_btn(
-                "copy",
-                "Clone",
-                false,
-                Some(Message::ContextAction(Action::CloneArea)),
-                d,
-            ),
-        ]
-        .spacing(SPACE_1)
-        .width(Length::Fill),
-        row![
-            action_btn(
-                "arrow-line-up",
-                "To front",
-                false,
-                Some(Message::LayerBringToFront),
-                d,
-            ),
-            action_btn(
-                "arrow-line-down",
-                "To back",
-                false,
-                Some(Message::LayerSendToBack),
-                d,
-            ),
-        ]
-        .spacing(SPACE_1)
-        .width(Length::Fill),
-        row![
-            action_btn(
-                "pencil-simple",
-                "Reopen as walls",
-                false,
-                Some(Message::AreaWorkflow(WorkflowMsg::Reopen)),
-                d,
-            ),
-            danger_btn("Delete", Message::ContextAction(Action::Delete), d),
-        ]
-        .spacing(SPACE_1)
-        .width(Length::Fill),
-    ]
-    .spacing(SPACE_1)
-    .width(Length::Fill);
+        .width(Length::Fill)
+    };
 
     // Every wall of the area, two to a row, so a long outline stays short.
     let mut walls_block = Column::new().spacing(SPACE_1).width(Length::Fill);
@@ -978,21 +1044,39 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         );
     }
 
-    column![
-        label_caption("Name"),
-        name_row,
-        label_caption("Area type"),
-        type_row,
+    let top = if slim {
         column![
-            label_caption("Counts toward"),
-            text(counts_toward)
-                .font(BARLOW_MEDIUM)
-                .size(TEXT_12)
-                .color(tokens::text()),
+            name_row,
+            type_row,
+            metric_line("Counts toward", counts_toward),
+            kit::divider(),
         ]
-        .spacing(2),
-        kit::divider(),
-        kit::group_header("AREA CALCULATION", None),
+        .spacing(SPACE_1)
+    } else {
+        column![
+            label_caption("Name"),
+            name_row,
+            label_caption("Area type"),
+            type_row,
+            column![
+                label_caption("Counts toward"),
+                text(counts_toward)
+                    .font(BARLOW_MEDIUM)
+                    .size(TEXT_12)
+                    .color(tokens::text()),
+            ]
+            .spacing(2),
+            kit::divider(),
+            kit::group_header("AREA CALCULATION", None),
+        ]
+        .spacing(if matches!(d, Density::Touch) {
+            SPACE_2
+        } else {
+            SPACE_1
+        })
+    };
+    column![
+        top,
         stats,
         {
             let outside = gla_statement.starts_with("Outside GLA");
@@ -1027,8 +1111,14 @@ fn area_section<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
             })
         },
         kit::divider(),
-        kit::group_header("EDIT", None),
-        actions,
+        column![]
+            .push((!slim).then(|| kit::group_header("EDIT", None)))
+            .push(actions)
+            .spacing(if matches!(d, Density::Touch) {
+                SPACE_2
+            } else {
+                SPACE_1
+            }),
         kit::divider(),
         kit::group_header("CALCULATION", None),
         label_caption("Factor"),
@@ -1771,13 +1861,64 @@ fn metric_line<'a>(label: &'a str, value: String) -> Element<'a, Message> {
     .into()
 }
 
+/// An action as its icon alone, named when pointed at, for slim panels.
+fn slim_action<'a>(
+    icon_name: &'static str,
+    label: &'static str,
+    active: bool,
+    on_press: Message,
+    d: Density,
+) -> Element<'a, Message> {
+    let fg = if active {
+        tokens::on_accent()
+    } else if icon_name == "trash" {
+        tokens::flag()
+    } else {
+        tokens::text()
+    };
+    let face = if active || icon_name == "trash" {
+        icons::mono(icon_name, 15.0, fg)
+    } else {
+        icons::tinted(icon_name, false, 15.0, fg)
+    };
+    let btn = button(
+        container(face)
+            .width(Length::Fixed(34.0))
+            .height(Length::Fixed(d.field_h()))
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center),
+    )
+    .padding(0)
+    .on_press(on_press)
+    .style(move |_, status| button::Style {
+        background: Some(Background::Color(match status {
+            button::Status::Hovered if !active => tokens::hover(),
+            _ if active => tokens::accent(),
+            _ => tokens::field(),
+        })),
+        border: Border {
+            color: tokens::rule(),
+            width: 1.0,
+            radius: RADIUS_CONTROL.into(),
+        },
+        text_color: fg,
+        ..button::Style::default()
+    });
+    kit::tooltip(btn, label, iced::widget::tooltip::Position::Bottom)
+}
+
 fn action_btn<'a>(
     icon_name: &'static str,
-    label: &'a str,
+    label: &'static str,
     active: bool,
     on_press: Option<Message>,
     d: Density,
 ) -> Element<'a, Message> {
+    if d == Density::Slim && icon_name.starts_with("text-") && icon_name != "text-aa" {
+        if let Some(msg) = on_press {
+            return slim_action(icon_name, label, active, msg, d);
+        }
+    }
     let disabled = on_press.is_none();
     let fg = if disabled {
         tokens::disabled()

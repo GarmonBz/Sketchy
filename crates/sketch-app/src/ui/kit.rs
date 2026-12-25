@@ -948,6 +948,16 @@ fn contrast_ink(bg: Color) -> Color {
 // 11. tile
 // ---------------------------------------------------------------------------
 
+/// A drawing tool's icon colour in the Dark theme: walls and areas, free
+/// drawing, or measuring and placing.
+pub fn dark_tool_color(icon_name: &str) -> Color {
+    match icon_name {
+        "pencil-simple" | "eraser" | "square" | "bezier-curve" => crate::theme::hex(0xffd177),
+        "ruler" | "text-t" | "couch" | "arrows-out-cardinal" => tokens::ready(),
+        _ => tokens::focus(),
+    }
+}
+
 /// Vertical icon + short label tile used in the floating tool tray (`density.tray_button()`).
 pub fn tile<'a>(
     icon_name: &str,
@@ -999,14 +1009,7 @@ pub fn tile<'a>(
         if active || disabled {
             icons::mono(icon_name, density.icon_size(), fg)
         } else if dark {
-            let color = match icon_name {
-                "pencil-simple" | "eraser" | "square" | "bezier-curve" => {
-                    crate::theme::hex(0xffd177)
-                }
-                "ruler" | "text-t" | "couch" | "arrows-out-cardinal" => tokens::ready(),
-                _ => selected,
-            };
-            icons::mono(icon_name, density.icon_size(), color)
+            icons::mono(icon_name, density.icon_size(), dark_tool_color(icon_name))
         } else {
             icons::tinted(icon_name, false, density.icon_size(), fg)
         },

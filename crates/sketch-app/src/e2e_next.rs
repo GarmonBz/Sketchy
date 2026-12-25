@@ -1024,7 +1024,7 @@ fn dragging_a_rows_grip_over_another_row_moves_it_there() {
 
 /// A saved sketch of four areas. Their rows read, from the top, DK, PORCH,
 /// GAR and GLA1: 48 px each, 50 apart, the first centred at y = 155.
-fn four_area_sketch() -> std::path::PathBuf {
+pub(crate) fn four_area_sketch() -> std::path::PathBuf {
     use crate::view_state::Mode;
     use sketch_core::geometry::Pt;
     let (mut app, _) = crate::App::boot(1.0);
@@ -2150,7 +2150,7 @@ fn p7_inspector_controls_across_selection_kinds_and_sizes() {
         );
         if matches!(class, SizeClass::Wide) {
             let expected_cw =
-                w - app.ui.effective_ledger_width() - Density::Comfortable.inspector_w();
+                w - crate::ui::layout::areas_width(&app) - Density::Comfortable.inspector_w();
             assert!((app.canvas_rect().width - expected_cw).abs() < 1.0);
         }
     }
@@ -3051,7 +3051,7 @@ fn drawing_chrome_laid_out_controls_never_overlap_the_tray() {
                         "overlap at {w} {density:?} inspector={inspect}: {card:?} vs {tray_card:?}"
                     );
                     if wide {
-                        let areas_w = app.ui.effective_ledger_width();
+                        let areas_w = crate::ui::layout::areas_width(&app);
                         assert!(
                             control.x >= areas_w
                                 && control.x + control.width <= w + 0.5

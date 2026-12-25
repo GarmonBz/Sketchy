@@ -19,6 +19,50 @@ pub const COMPACT_SHEET_H: f32 = 360.0;
 pub const DOC_BAR_H: f32 = 56.0;
 pub const VIEW_ROW_H: f32 = 48.0;
 pub const DOCK_H: f32 = 78.0;
+
+/// Height of the Wide document bar.
+pub const fn doc_bar_h(d: Density) -> f32 {
+    match d {
+        Density::Slim => 36.0,
+        _ => DOC_BAR_H,
+    }
+}
+
+/// Height of the Wide view row. Slim has its controls in the document bar.
+pub const fn view_row_h(d: Density) -> f32 {
+    match d {
+        Density::Slim => 0.0,
+        _ => VIEW_ROW_H,
+    }
+}
+
+/// Height of the Wide tool dock.
+pub const fn dock_h(d: Density) -> f32 {
+    match d {
+        Density::Slim => 40.0,
+        _ => DOCK_H,
+    }
+}
+
+/// The size the workspace is drawn at: the chosen one, or Slim while the
+/// window sits inside another program's and is wide enough for the full
+/// layout. Touch keeps its large targets.
+pub fn density(app: &App) -> Density {
+    let slim = app.ui.docked
+        && app.ui.density == Density::Comfortable
+        && SizeClass::of(app.window_size.width) == SizeClass::Wide;
+    if slim {
+        Density::Slim
+    } else {
+        app.ui.density
+    }
+}
+
+/// Width of the Wide docked Areas panel.
+pub fn areas_width(app: &App) -> f32 {
+    let least = density(app).ledger_w();
+    app.ui.ledger_width.map_or(least, |w| w.max(least))
+}
 pub const PINNED_INSERT_W: f32 = 408.0;
 
 /// Bounds shared by the tray, drawing controls, and their popovers. Side lanes
@@ -46,7 +90,7 @@ impl DrawingChrome {
         Self::new(
             canvas_rect(app).width,
             SizeClass::of(app.window_size.width),
-            app.ui.density,
+            density(app),
             super::tray::TrayTool::ALL.len(),
         )
     }
@@ -56,7 +100,8 @@ impl DrawingChrome {
         let (tile_w, tile_h) = density.tray_button();
         let natural = tool_count as f32 * tile_w
             + tool_count.saturating_sub(1) as f32 * TRAY_GAP
-            + TRAY_PAD * 2.0;
+            + TRAY_PAD * 2.0
+            + super::tray::active_extra(density);
         // Wide has a dedicated full-width tool dock under the workspace, so
         // controls never move between top and bottom depending on spare width.
         let controls_at_top = class != SizeClass::Wide;
@@ -134,7 +179,7 @@ pub fn wide_right_panel_width(app: &App) -> f32 {
     if pinned_insert_active(app) {
         PINNED_INSERT_W
     } else if super::inspector::is_available(app) {
-        app.ui.density.inspector_w()
+        density(app).inspector_w()
     } else {
         0.0
     }
@@ -145,11 +190,11 @@ pub fn canvas_rect(app: &App) -> Rectangle {
     canvas_rect_next_with_right(
         app.window_size.width,
         app.window_size.height,
-        app.ui.density,
+        density(app),
         if app.symbol_edit_session.is_some() {
             0.0
         } else {
-            app.ui.effective_ledger_width()
+            areas_width(app)
         },
         wide_right_panel_width(app),
         (app.ui.compact_bottom_open() && app.symbol_edit_session.is_none()) || app.touch_panel_open,
@@ -169,8 +214,8 @@ pub fn canvas_rect_next_with_right(
     match SizeClass::of(window_w) {
         SizeClass::Wide => {
             let x = ledger_w.clamp(0.0, window_w.max(0.0));
-            let y = DOC_BAR_H + VIEW_ROW_H;
-            let dock_top = (window_h - DOCK_H).max(y);
+            let y = doc_bar_h(density) + view_row_h(density);
+            let dock_top = (window_h - dock_h(density)).max(y);
             let bottom = dock_top;
             let right = right_w.clamp(0.0, (window_w - x).max(0.0));
             Rectangle::new(

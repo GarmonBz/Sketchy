@@ -29,6 +29,8 @@ use crate::view_state::DimensionPlacement;
 use crate::{calcs, App, Message};
 
 pub const MIN_W: f32 = 220.0;
+/// The same in a docked window.
+pub const SLIM_MIN_W: f32 = 200.0;
 pub const MAX_W: f32 = 400.0;
 pub const CANVAS_MIN_W: f32 = 220.0;
 
@@ -39,10 +41,10 @@ pub enum LedgerView {
     Types,
 }
 
-/// Clamps dragged ledger width to `[MIN_W, MAX_W]` while preserving `CANVAS_MIN_W`.
-pub fn clamp_width(w: f32, viewport_w: f32) -> f32 {
-    let avail = MIN_W.max(viewport_w - CANVAS_MIN_W);
-    MIN_W.max(MAX_W.min(w.round()).min(avail))
+/// Clamps dragged ledger width to `[least, MAX_W]` while preserving `CANVAS_MIN_W`.
+pub fn clamp_width(w: f32, viewport_w: f32, least: f32) -> f32 {
+    let avail = least.max(viewport_w - CANVAS_MIN_W);
+    least.max(MAX_W.min(w.round()).min(avail))
 }
 
 /// Horizontal resize strip straddling the right edge of the Wide docked Ledger.
@@ -62,7 +64,7 @@ pub fn wide_resize_handle<'a>(app: &'a App) -> Element<'a, Message> {
         .on_enter(Message::Ui(UiMsg::LedgerHandleHover(true)))
         .on_exit(Message::Ui(UiMsg::LedgerHandleHover(false)))
         .interaction(mouse::Interaction::ResizingHorizontally);
-    let left_pad = (app.ui.effective_ledger_width() - 3.0).max(0.0);
+    let left_pad = (crate::ui::layout::areas_width(app) - 3.0).max(0.0);
     row![
         Space::new().width(Length::Fixed(left_pad)),
         handle,
@@ -108,12 +110,12 @@ pub fn panel<'a>(
 
 fn framed_panel<'a>(
     app: &'a App,
-    _d: Density,
+    d: Density,
     overlay: bool,
     inner: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let mut box_el = container(inner)
-        .padding(SPACE_3)
+        .padding(if d == Density::Slim { SPACE_2 } else { SPACE_3 })
         .height(Length::Fill)
         .style(move |_| container::Style {
             background: Some(Background::Color(tokens::panel())),
@@ -131,7 +133,7 @@ fn framed_panel<'a>(
         });
 
     if !overlay {
-        box_el = box_el.width(Length::Fixed(app.ui.effective_ledger_width()));
+        box_el = box_el.width(Length::Fixed(crate::ui::layout::areas_width(app)));
     } else {
         box_el = box_el.width(Length::Fill);
     }
@@ -195,6 +197,26 @@ fn panel_header<'a>(
             on_press: Some(Message::Ui(UiMsg::SetLedgerView(LedgerView::Types))),
         },
     ];
+    if d == Density::Slim {
+        return row![
+            text("Areas")
+                .font(BARLOW_SEMIBOLD)
+                .size(TEXT_14)
+                .color(tokens::text()),
+            Space::new().width(Length::Fill),
+            kit::segmented(segments, d),
+            kit::icon_button(
+                "dots-three",
+                app.ui.ledger_menu,
+                Some(Message::Ui(UiMsg::ToggleLedgerMenu)),
+                d,
+            ),
+        ]
+        .spacing(SPACE_1)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into();
+    }
     let page_name = app.pages.page_name(app.pages.current);
     let mut header = column![title_row, kit::segmented(segments, d)];
     if active_view == LedgerView::Drawn && class == SizeClass::Wide {
@@ -226,8 +248,9 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
         return None;
     }
     let d = app.ui.density;
+    let slim = crate::ui::layout::density(app) == Density::Slim;
     let class = SizeClass::of(app.window_size.width);
-    let entries = vec![
+    let mut entries = vec![
         MenuEntry::Item {
             icon: Some("arrows-out"),
             label: "Expand all",
@@ -270,14 +293,30 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
             on_press: Some(Message::AreaWorkflow(WorkflowMsg::Advanced(true))),
         },
     ];
+    if slim {
+        // The slim header has no room for this button.
+        entries.insert(
+            0,
+            MenuEntry::Item {
+                icon: Some("folder-simple-plus"),
+                label: "New layer folder",
+                shortcut: None,
+                checked: false,
+                focused: false,
+                on_press: Some(Message::LayerNewFolder),
+            },
+        );
+    }
     let card = kit::popover(kit::menu(entries, 240.0, d), RADIUS_DIALOG);
-    let top_pad = if matches!(class, SizeClass::Wide) {
+    let top_pad = if slim {
+        crate::ui::layout::doc_bar_h(Density::Slim) + SPACE_2 + 30.0
+    } else if matches!(class, SizeClass::Wide) {
         crate::ui::layout::DOC_BAR_H + SPACE_3 * 2.0 + 24.0
     } else {
         d.bar_h() + crate::ui::layout::PAGE_BAR_H + SPACE_3 * 2.0 + 24.0
     };
     let left_pad = match class {
-        SizeClass::Wide => (app.ui.effective_ledger_width() - 252.0).max(SPACE_3),
+        SizeClass::Wide => (crate::ui::layout::areas_width(app) - 252.0).max(SPACE_3),
         SizeClass::Medium | SizeClass::Compact => SPACE_3,
     };
 
@@ -628,10 +667,10 @@ fn group_toggle_row<'a>(
     .into()
 }
 
-fn swatch_box<'a>(swatch: Color) -> Element<'a, Message> {
+fn swatch_box<'a>(swatch: Color, d: Density) -> Element<'a, Message> {
     container(Space::new())
         .width(Length::Fixed(4.0))
-        .height(Length::Fixed(32.0))
+        .height(Length::Fixed(if d == Density::Slim { 18.0 } else { 32.0 }))
         .style(move |_| container::Style {
             background: Some(Background::Color(swatch)),
             border: Border {
@@ -655,8 +694,8 @@ fn loose_area_row<'a>(
     let selected = app.selection.polys.contains(&area.id);
     let swatch = area_color(&app.area_codes, code);
     let body = row![
-        swatch_box(swatch),
-        column![
+        swatch_box(swatch, d),
+        name_and_type(
             text(area.name.clone())
                 .font(BARLOW_MEDIUM)
                 .size(TEXT_13)
@@ -677,9 +716,8 @@ fn loose_area_row<'a>(
             } else {
                 tokens::muted()
             }),
-        ]
-        .spacing(1)
-        .width(Length::Fill),
+            d,
+        ),
         text(crate::format::Units::default().area(area.net_area))
             .font(BSC_SEMIBOLD)
             .size(TEXT_14)
@@ -722,10 +760,27 @@ fn loose_area_row<'a>(
 }
 
 fn area_row_h(d: Density) -> f32 {
-    if matches!(d, Density::Touch) {
-        68.0
+    match d {
+        Density::Comfortable => 52.0,
+        Density::Touch => 68.0,
+        Density::Slim => 28.0,
+    }
+}
+
+/// Name over type, or in one line where rows are slim.
+fn name_and_type<'a>(
+    name: iced::widget::Text<'a>,
+    kind: iced::widget::Text<'a>,
+    d: Density,
+) -> Element<'a, Message> {
+    if d == Density::Slim {
+        row![name, kind]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .width(Length::Fill)
+            .into()
     } else {
-        52.0
+        column![name, kind].spacing(1).width(Length::Fill).into()
     }
 }
 
@@ -777,11 +832,11 @@ fn area_details<'a>(app: &'a App, area: &calcs::AreaRow, depth: usize) -> Elemen
 /// buttons beside the names.
 fn narrow_panel(app: &App, d: Density) -> bool {
     let roomy = match d {
-        Density::Comfortable => 264.0,
+        Density::Comfortable | Density::Slim => 264.0,
         Density::Touch => 300.0,
     };
     SizeClass::of(app.window_size.width) == SizeClass::Wide
-        && app.ui.effective_ledger_width() < roomy
+        && crate::ui::layout::areas_width(app) < roomy
 }
 
 fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Element<'a, Message> {
@@ -808,10 +863,12 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
         _ => None,
     };
     let touch = matches!(d, Density::Touch);
+    let slim = d == Density::Slim;
     let narrow = narrow_panel(app, d);
     let row_h: f32 = match kind {
         RowKind::Area { .. } => area_row_h(d),
         _ if touch => 38.0,
+        _ if slim => 28.0,
         _ => 30.0,
     };
     let selected = match &kind {
@@ -845,7 +902,7 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
 
     let lead: Element<'a, Message> = match &kind {
         RowKind::Folder(_) => icons::mono("folder-simple", 14.0, tokens::accent()),
-        RowKind::Area { swatch, .. } => swatch_box(*swatch),
+        RowKind::Area { swatch, .. } => swatch_box(*swatch, d),
         RowKind::Other => icons::mono("shapes", 14.0, tokens::muted()),
     };
 
@@ -872,7 +929,7 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
                 flagged,
                 swatch,
                 ..
-            } => column![
+            } => name_and_type(
                 text(name)
                     .font(name_font)
                     .size(TEXT_13)
@@ -887,10 +944,8 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
                     } else {
                         crate::theme::over(swatch, 0.38, tokens::text())
                     }),
-            ]
-            .spacing(1)
-            .width(Length::Fill)
-            .into(),
+                d,
+            ),
             RowKind::Folder(total) => row![text(r.name.clone())
                 .font(BARLOW_SEMIBOLD)
                 .size(TEXT_13)
@@ -935,7 +990,9 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
     // greyed out when off. A narrow panel keeps the room for the names: an open
     // lock, and on touch screens the eye of a shown row, are then in the menu
     // only.
-    let eye = (!(narrow && touch) || !r.visible).then(|| {
+    // A slim row shows its tools while it is pointed at or selected.
+    let tools_shown = !slim || hovered || selected || menu_open;
+    let eye = ((!(narrow && touch) && tools_shown) || !r.visible).then(|| {
         kit::lit_icon_button(
             "eye",
             r.visible,
@@ -958,12 +1015,14 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
     let tools = row![]
         .push(eye)
         .push(lock)
-        .push(kit::icon_button(
-            "dots-three",
-            menu_open,
-            Some(Message::LayerRowMenu(id.to_owned())),
-            d,
-        ))
+        .push(tools_shown.then(|| {
+            kit::icon_button(
+                "dots-three",
+                menu_open,
+                Some(Message::LayerRowMenu(id.to_owned())),
+                d,
+            )
+        }))
         .spacing(0)
         .align_y(Alignment::Center);
 
@@ -991,7 +1050,15 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
 
     // Stack the three actions under the net value. The full row still
     // exposes its original press, drag and drop targets.
-    let row_body = if let Some(net) = net {
+    let row_body = if let (true, Some(net)) = (slim, net) {
+        let value = crate::format::Units::default().area(net);
+        let value = text(value.trim_end_matches(" sf").to_owned())
+            .font(BSC_SEMIBOLD)
+            .size(TEXT_13)
+            .color(fg);
+        // No grip: the name picks the row up just as well.
+        row![lead, strip, value, tools]
+    } else if let Some(net) = net {
         let value = container(
             text(crate::format::Units::default().area(net))
                 .font(BSC_SEMIBOLD)
@@ -1010,9 +1077,9 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
     } else {
         row![grip, head, lead, strip, tools]
     }
-    .spacing(4)
+    .spacing(if slim { 2 } else { 4 })
     .padding(Padding {
-        left: 2.0 + r.depth as f32 * 14.0,
+        left: if slim { 6.0 } else { 2.0 } + r.depth as f32 * if slim { 10.0 } else { 14.0 },
         right: 4.0,
         top: 0.0,
         bottom: 0.0,

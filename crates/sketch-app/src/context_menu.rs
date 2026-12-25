@@ -179,7 +179,7 @@ fn items(v: &ContextMenu) -> Vec<Item> {
 fn row_h(d: Density) -> f32 {
     match d {
         Density::Touch => d.row_h(),
-        Density::Comfortable => d.row_h().min(32.0),
+        Density::Comfortable | Density::Slim => d.row_h().min(32.0),
     }
 }
 
