@@ -6,7 +6,7 @@
 /// The product name shown on every user-facing surface.
 pub const NAME: &str = "Sketchy";
 
-/// The full package version (`0.5.2`).
+/// The full package version (`0.5.3`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Short display version: `0.5` for a clean `0.5.0`, otherwise the full version
@@ -55,6 +55,6 @@ mod tests {
             format!("Sketchy {}", short_version_of(VERSION))
         );
         assert_eq!(NAME, "Sketchy");
-        assert_eq!(VERSION, "0.5.2");
+        assert_eq!(VERSION, "0.5.3");
     }
 }

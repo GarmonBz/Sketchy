@@ -11641,7 +11641,7 @@ impl App {
     /// The skill's measured metres feed the same numeric entry and commit path
     /// as keyboard input. Drawing coordinates and keyboard distances are feet.
     fn disto_measurement(&mut self, meters: f64) -> Task<Message> {
-        use sketch_core::disto::{buffer_text, round_distance, DistoRounding};
+        use sketch_core::disto::{buffer_text, measurement_feet, DistoRounding};
         if meters.is_finite() && meters > 0.0 {
             self.last_disto_meters = Some(meters);
         }
@@ -11672,13 +11672,11 @@ impl App {
         {
             return Task::none();
         }
-        let metric = self.drawing.options.units.metric;
-        let value = if metric { meters } else { meters / 0.3048 };
-        let rounded = round_distance(
-            value,
+        let feet = measurement_feet(
+            meters,
+            self.drawing.options.units.metric,
             DistoRounding::parse(&self.drawing.options.disto_rounding),
         );
-        let feet = if metric { rounded / 0.3048 } else { rounded };
         let Some(buffer) = buffer_text(feet) else {
             return Task::none();
         };

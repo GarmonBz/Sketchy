@@ -20,6 +20,12 @@ new `the_wide_bars_keep_their_last_controls_down_to_1000`; clippy and fmt
 clean; headless screenshots at 1000, 1094 and 1280 reviewed. Not bumped to a
 new version and not packaged.
 
+0.5.3 adds MILESEEY S50 laser input beside Leica DISTO (issue #27, PR #28) and
+Nearest Inch rounding. The S50 decoder (`crates/sketch-core/src/mileseey.rs`)
+joins split messages, checks the header and CRC, and accepts only final plain
+distances. NOT tested with hardware; the S50C is assumed to match the S50, and
+the 0.1 mm scale is not confirmed against the display. See `docs/DISTO.md`.
+
 0.5.2 refresh: door cut-outs now fit within straight wall ends when placed or
 dragged, including flipped and offset openings. Handing flips reflect about
 the opening centre, updating the hinge anchor and saved wall fraction while

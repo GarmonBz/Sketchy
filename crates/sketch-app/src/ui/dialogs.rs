@@ -1171,7 +1171,7 @@ fn options_dialog_layer<'a>(
 
         OptTab::Hardware => column![section_box(
             column![
-                label_text("Laser / Leica DISTO"),
+                label_text("Laser (Leica DISTO, MILESEEY S50)"),
                 two_up(
                     column![
                         label_text("Discovery"),
@@ -2930,7 +2930,7 @@ fn disto_layer<'a>(
     Some(dialog_frame(
         DialogFrame {
             title: "Select Bluetooth Laser".into(),
-            subtitle: Some("Pair a Leica DISTO or compatible laser measure".into()),
+            subtitle: Some("Pair a Leica DISTO or MILESEEY S50 laser measure".into()),
             preferred_w: 460.0,
             preferred_h: None,
             body: body.into(),
