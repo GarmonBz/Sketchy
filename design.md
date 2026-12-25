@@ -120,8 +120,8 @@ and a 1 px rule outline.
 
 | Class | Width | Layout |
 |---|---|---|
-| Wide | 1100 and up | One-row top bar. Ledger docked left, inspector docked right while something is selected, tray floating at the bottom of the drawing. |
-| Medium | 700 to 1099 | Two-row top bar (page tabs on row 2). Ledger and inspector slide over the drawing. |
+| Wide | 1000 and up | One-row top bar. Ledger docked left, inspector docked right while something is selected, tray floating at the bottom of the drawing. |
+| Medium | 700 to 999 | Two-row top bar (page tabs on row 2). Ledger and inspector slide over the drawing. |
 | Compact | below 700 | Two-row top bar, tool bar fixed to the bottom edge, ledger and inspector as bottom sheets, dialogs as full-screen pages with a back arrow. |
 
 ## 7. Regions

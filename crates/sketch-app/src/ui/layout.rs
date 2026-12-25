@@ -8,7 +8,7 @@ use crate::ui::tokens::{self, Density, SPACE_1, SPACE_2, SPACE_3};
 use crate::ui::Msg;
 use crate::{App, Message};
 
-pub const WIDE_MIN: f32 = 1100.0;
+pub const WIDE_MIN: f32 = 1000.0;
 pub const MEDIUM_MIN: f32 = 700.0;
 
 pub const PAGE_BAR_H: f32 = 44.0;
@@ -100,9 +100,10 @@ impl DrawingChrome {
 /// Layout bucket selected on every window resize from logical window width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeClass {
-    /// `>= 1100px`: desktop and landscape tablet.
+    /// `>= 1000px`: desktop, landscape tablet, and beside the Appraisal
+    /// Workbench's side menu on a 1280 px wide screen.
     Wide,
-    /// `700..1099px`: portrait tablet and narrow desktop window.
+    /// `700..999px`: portrait tablet and narrow desktop window.
     Medium,
     /// `< 700px`: phone.
     Compact,
@@ -261,7 +262,7 @@ pub fn drawing_stack<'a>(
         .into()
 }
 
-/// Wide layout (`>= 1100px`): document bar over workspace (ledger, view row,
+/// Wide layout (`>= 1000px`): document bar over workspace (ledger, view row,
 /// canvas, optional right panel) with a full-width tool dock.
 pub fn wide_layout<'a>(
     topbar: Element<'a, Message>,
@@ -294,7 +295,7 @@ pub fn wide_layout<'a>(
         .into()
 }
 
-/// Medium layout (`700..1099px`): two-row header + full-width drawing with left/right slide-overs.
+/// Medium layout (`700..999px`): two-row header + full-width drawing with left/right slide-overs.
 pub fn medium_layout<'a>(
     topbar: Element<'a, Message>,
     pagebar: Element<'a, Message>,
@@ -420,8 +421,8 @@ mod tests {
         assert_eq!(SizeClass::of(699.0), SizeClass::Compact);
         assert_eq!(SizeClass::of(700.0), SizeClass::Medium);
         assert_eq!(SizeClass::of(800.0), SizeClass::Medium);
-        assert_eq!(SizeClass::of(1099.0), SizeClass::Medium);
-        assert_eq!(SizeClass::of(1100.0), SizeClass::Wide);
+        assert_eq!(SizeClass::of(999.0), SizeClass::Medium);
+        assert_eq!(SizeClass::of(1000.0), SizeClass::Wide);
         assert_eq!(SizeClass::of(1280.0), SizeClass::Wide);
         assert_eq!(SizeClass::of(1400.0), SizeClass::Wide);
     }

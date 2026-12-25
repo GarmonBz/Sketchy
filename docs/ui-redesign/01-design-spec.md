@@ -87,8 +87,8 @@ Chosen from the window's logical width on every resize.
 
 | Class | Width | Typical device |
 |---|---|---|
-| Wide | 1100 and up | Desktop, landscape tablet |
-| Medium | 700 to 1099 | Portrait tablet, small window |
+| Wide | 1000 and up | Desktop, landscape tablet |
+| Medium | 700 to 999 | Portrait tablet, small window |
 | Compact | below 700 | Phone |
 
 | Part | Wide | Medium | Compact |

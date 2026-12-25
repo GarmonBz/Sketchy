@@ -1,5 +1,17 @@
 # Sketch Rust — STATUS ledger
 
+The full (Wide) layout now starts at a width of 1000 instead of 1100. Inside
+the Appraisal Workbench, on a 1920 x 1080 screen at 150%, the side menu leaves
+Sketch 1094, and the tablet layout shown there looked like an older version.
+The top bar gives way in steps where it lacks the room: a short search field,
+a search icon, Review report as an icon, no save state, no page arrows. Before,
+it pushed the window buttons out of the window, at 1100 too. The view options
+scroll where their row is too narrow. Nothing changes at 1280 with short names.
+Gate (Windows): `cargo test --workspace` passed, 0 failed, 3 ignored, with the
+new `the_wide_bars_keep_their_last_controls_down_to_1000`; clippy and fmt
+clean; headless screenshots at 1000, 1094 and 1280 reviewed. Not bumped to a
+new version and not packaged.
+
 0.5.2 refresh: door cut-outs now fit within straight wall ends when placed or
 dragged, including flipped and offset openings. Handing flips reflect about
 the opening centre, updating the hinge anchor and saved wall fraction while

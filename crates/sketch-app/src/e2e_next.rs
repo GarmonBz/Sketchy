@@ -79,14 +79,15 @@ fn p1_gallery_renders_all_three_themes_and_both_densities() {
 }
 
 #[test]
-fn p2_resizing_switches_size_classes_at_700_and_1100() {
+fn p2_resizing_switches_size_classes_at_700_and_1000() {
     let mut harness = harness_next_at(iced::Size::new(360.0, 800.0));
     let cases = [
         (360.0, SizeClass::Compact),
         (699.0, SizeClass::Compact),
         (700.0, SizeClass::Medium),
-        (1099.0, SizeClass::Medium),
-        (1100.0, SizeClass::Wide),
+        (999.0, SizeClass::Medium),
+        (1000.0, SizeClass::Wide),
+        (1094.0, SizeClass::Wide),
         (1600.0, SizeClass::Wide),
     ];
     for (w, expected_class) in cases {
@@ -94,10 +95,7 @@ fn p2_resizing_switches_size_classes_at_700_and_1100() {
         assert_eq!(SizeClass::of(w), expected_class);
         match expected_class {
             SizeClass::Wide => {
-                assert!(
-                    harness.shows("Search commands"),
-                    "expected wide search at {w}"
-                );
+                assert!(harness.shows("Show the math"), "expected the ledger at {w}");
             }
             SizeClass::Medium => {
                 assert!(
@@ -3001,6 +2999,8 @@ fn drawing_chrome_laid_out_controls_never_overlap_the_tray() {
         (1920.0, 1080.0),
         (1280.0, 800.0),
         (1100.0, 800.0),
+        (1094.0, 536.0),
+        (1000.0, 700.0),
         (800.0, 1000.0),
         (372.0, 800.0),
     ] {
