@@ -291,11 +291,9 @@ impl Density {
         }
     }
 
+    /// The Areas panel opens at the narrowest it can be dragged to.
     pub const fn ledger_w(self) -> f32 {
-        match self {
-            Density::Comfortable => 264.0,
-            Density::Touch => 300.0,
-        }
+        super::ledger::MIN_W
     }
 
     pub const fn inspector_w(self) -> f32 {

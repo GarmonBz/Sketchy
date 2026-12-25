@@ -241,7 +241,7 @@ pub fn find(id: &str) -> Option<&'static Command>;
 
 - `App` already stores `window_size` and receives `Message::WindowResized`.
 - `ui::layout::SizeClass::of(self.window_size.width)` is computed in `ui::view`.
-  Thresholds: Wide >= 1100, Medium 700 to 1099, Compact < 700.
+  Thresholds: Wide >= 1000, Medium 700 to 999, Compact < 700.
 - `ui::view` composes:
   - Wide: `column![topbar, row![ledger, drawing_stack, inspector?]]`.
   - Medium: `column![topbar, pagebar, stack![drawing_stack, ledger_slide?, inspector_slide?]]`.

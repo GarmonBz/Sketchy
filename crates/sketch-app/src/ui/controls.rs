@@ -88,8 +88,20 @@ pub fn view_row<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         ));
     }
 
+    // The options scroll where the row is too narrow, so that what follows
+    // them stays in view.
+    let others = match d {
+        Density::Comfortable => 290.0,
+        Density::Touch => 425.0,
+    };
+    let ledger = if app.symbol_edit_session.is_some() {
+        0.0
+    } else {
+        app.ui.effective_ledger_width()
+    };
+    let snap_w = (app.window_size.width - ledger - others).clamp(120.0, 520.0);
     let mut right = row![
-        bounded_pill(snap_group(app, d, true), 520.0, "drawing-snap"),
+        bounded_pill(snap_group(app, d, true), snap_w, "drawing-snap"),
         pill_surface(north_chip(app, d)),
     ]
     .spacing(SPACE_1)

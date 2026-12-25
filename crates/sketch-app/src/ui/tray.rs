@@ -292,6 +292,7 @@ pub fn dock_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
             text("F1 Key guide")
                 .font(BSC_SEMIBOLD)
                 .size(TEXT_11)
+                .wrapping(iced::widget::text::Wrapping::None)
                 .color(tokens::muted()),
         ]
         .spacing(4)

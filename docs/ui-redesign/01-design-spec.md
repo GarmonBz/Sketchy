@@ -69,7 +69,7 @@ Two densities. All sizes below are logical pixels.
 | Field and button height | 32 | 44 |
 | Tray button (w x h) | 62 x 58 | 66 to 72 x 68 |
 | Minimum hit target | 28 | 48 |
-| Ledger width | 264 (drag 240 to 400) | 300 |
+| Ledger width | 220 (drag 220 to 400) | 220 |
 | Inspector width | 280 | 320 |
 | Icon size | 20 | 20 to 24 |
 
@@ -87,8 +87,8 @@ Chosen from the window's logical width on every resize.
 
 | Class | Width | Typical device |
 |---|---|---|
-| Wide | 1100 and up | Desktop, landscape tablet |
-| Medium | 700 to 1099 | Portrait tablet, small window |
+| Wide | 1000 and up | Desktop, landscape tablet |
+| Medium | 700 to 999 | Portrait tablet, small window |
 | Compact | below 700 | Phone |
 
 | Part | Wide | Medium | Compact |

@@ -1,5 +1,25 @@
 # Sketch Rust — STATUS ledger
 
+The Areas panel opens at 220, the narrowest it can be dragged to, instead of
+264 (300 in Touch). A sketch saved with a dragged width keeps it. Under the old
+widths its rows leave the names room: an open lock (in Touch also the eye of a
+shown row) is only in the row's menu, and a folder shows no total. A row that
+is locked or hidden still shows it. Gate (Windows): all workspace tests passed,
+clippy and fmt clean; `the_areas_panel_opens_at_its_narrowest_and_still_reads`
+is new. Headless screenshots reviewed in both densities.
+
+The full (Wide) layout now starts at a width of 1000 instead of 1100. Inside
+the Appraisal Workbench, on a 1920 x 1080 screen at 150%, the side menu leaves
+Sketch 1094, and the tablet layout shown there looked like an older version.
+The top bar gives way in steps where it lacks the room: a short search field,
+a search icon, Review report as an icon, no save state, no page arrows. Before,
+it pushed the window buttons out of the window, at 1100 too. The view options
+scroll where their row is too narrow. Nothing changes at 1280 with short names.
+Gate (Windows): `cargo test --workspace` passed, 0 failed, 3 ignored, with the
+new `the_wide_bars_keep_their_last_controls_down_to_1000`; clippy and fmt
+clean; headless screenshots at 1000, 1094 and 1280 reviewed. Not bumped to a
+new version and not packaged.
+
 0.5.3 adds MILESEEY S50 laser input beside Leica DISTO (issue #27, PR #28) and
 Nearest Inch rounding. The S50 decoder (`crates/sketch-core/src/mileseey.rs`)
 joins split messages, checks the header and CRC, and accepts only final plain

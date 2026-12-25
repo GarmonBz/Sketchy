@@ -148,3 +148,60 @@ fn both_door_swings_are_available_in_the_insert_browser() {
     assert!(h.shows("Door 36 Right Swing"));
     h.screenshot_in("issues-24-25", "left-right-door-browser");
 }
+
+/// The Wide layout reaches down to 1000. Its top bar gives way in steps, and
+/// the window buttons, Undo and the page switcher stay whatever the names are.
+#[test]
+fn the_wide_bars_keep_their_last_controls_down_to_1000() {
+    use crate::e2e_support::harness_next_at;
+    use crate::ui::tokens::Density;
+    for w in [1000., 1024., 1094., 1100., 1160., 1280., 1366.] {
+        for d in [Density::Comfortable, Density::Touch] {
+            for long in [false, true] {
+                let size = iced::Size::new(w, 536.);
+                let mut h = harness_next_at(size);
+                h.send(Message::Ui(crate::ui::Msg::SetDensity(d)));
+                h.send(Message::Status(crate::statusbar::StatusMsg::PageAdd));
+                h.screenshot_in("narrow", &format!("{w}-{d:?}-{long}"));
+                let mut app = crate::e2e_support::state(h);
+                if long {
+                    app.file_name = "12345 Long Street Name Northwest, Unit 101".into();
+                }
+                let at = format!("{w} {d:?} long={long}");
+                let bar = crate::e2e_support::id_bounds(&app, size, "window-controls").expect(&at);
+                // Three buttons of 30 with gaps of 2.
+                assert!(bar.width >= 94., "{at}: {bar:?}");
+                assert!(bar.x + bar.width <= w, "{at}: {bar:?}");
+            }
+        }
+    }
+}
+
+/// The Areas panel opens at its narrowest, where its rows leave the names room.
+#[test]
+fn the_areas_panel_opens_at_its_narrowest_and_still_reads() {
+    use crate::e2e_support::{harness_next_at, state, text_bounds};
+    use crate::ui::tokens::Density;
+    let size = iced::Size::new(1094., 536.);
+    for d in [Density::Comfortable, Density::Touch] {
+        let mut h = harness_next_at(size);
+        h.send(Message::Ui(crate::ui::Msg::SetDensity(d)));
+        crate::e2e_next::draw_closed_square(&mut h);
+        h.send(Message::LayerNewFolder);
+        h.send(Message::LayerRenameCommit);
+        let mut app = state(h);
+        assert_eq!(app.ui.effective_ledger_width(), crate::ui::ledger::MIN_W);
+        assert_eq!(canvas_rect(&app).x, crate::ui::ledger::MIN_W);
+        let folder = app.layers.items.iter().find(|l| l.is_group).unwrap();
+        let (id, name) = (folder.id.clone(), folder.name.clone());
+        let area = app.layers.items.iter().find(|l| l.area_poly_id.is_some());
+        let area = area.unwrap().id.clone();
+        let _ = app.update(Message::LayerMoveTo(area, Some(id.clone())));
+        let shown = text_bounds(&app, size, &name).unwrap();
+        assert!(shown.width >= 36., "{d:?} {name}: {shown:?}");
+        // A lock that is on shows, and takes its room.
+        let _ = app.update(Message::LayerToggleLocked(id));
+        let locked = text_bounds(&app, size, &name).unwrap();
+        assert!(locked.width < shown.width, "{d:?}: {locked:?}");
+    }
+}

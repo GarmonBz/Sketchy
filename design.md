@@ -108,7 +108,7 @@ after the first touch in a session.
 | Field and button | 32 | 44 |
 | Tray button | 62 x 58 | 68 x 68 |
 | Smallest hit target | 28 | 48 |
-| Ledger width | 264 | 300 |
+| Ledger width | 220 (the narrowest) | 220 |
 | Inspector width | 280 | 320 |
 | Icon | 20 | 22 |
 
@@ -120,8 +120,8 @@ and a 1 px rule outline.
 
 | Class | Width | Layout |
 |---|---|---|
-| Wide | 1100 and up | One-row top bar. Ledger docked left, inspector docked right while something is selected, tray floating at the bottom of the drawing. |
-| Medium | 700 to 1099 | Two-row top bar (page tabs on row 2). Ledger and inspector slide over the drawing. |
+| Wide | 1000 and up | One-row top bar. Ledger docked left, inspector docked right while something is selected, tray floating at the bottom of the drawing. |
+| Medium | 700 to 999 | Two-row top bar (page tabs on row 2). Ledger and inspector slide over the drawing. |
 | Compact | below 700 | Two-row top bar, tool bar fixed to the bottom edge, ledger and inspector as bottom sheets, dialogs as full-screen pages with a back arrow. |
 
 ## 7. Regions

@@ -773,6 +773,17 @@ fn area_details<'a>(app: &'a App, area: &calcs::AreaRow, depth: usize) -> Elemen
     .into()
 }
 
+/// Whether the docked panel is narrower than its rows need for all three
+/// buttons beside the names.
+fn narrow_panel(app: &App, d: Density) -> bool {
+    let roomy = match d {
+        Density::Comfortable => 264.0,
+        Density::Touch => 300.0,
+    };
+    SizeClass::of(app.window_size.width) == SizeClass::Wide
+        && app.ui.effective_ledger_width() < roomy
+}
+
 fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Element<'a, Message> {
     let id = r.id.as_str();
     let area_poly = match &kind {
@@ -797,6 +808,7 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
         _ => None,
     };
     let touch = matches!(d, Density::Touch);
+    let narrow = narrow_panel(app, d);
     let row_h: f32 = match kind {
         RowKind::Area { .. } => area_row_h(d),
         _ if touch => 38.0,
@@ -879,19 +891,19 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
             .spacing(1)
             .width(Length::Fill)
             .into(),
-            RowKind::Folder(total) => row![
-                text(r.name.clone())
-                    .font(BARLOW_SEMIBOLD)
-                    .size(TEXT_13)
-                    .wrapping(Wrapping::None)
-                    .color(fg)
-                    .width(Length::Fill),
+            RowKind::Folder(total) => row![text(r.name.clone())
+                .font(BARLOW_SEMIBOLD)
+                .size(TEXT_13)
+                .wrapping(Wrapping::None)
+                .color(fg)
+                .width(Length::Fill)]
+            .push((!narrow).then(|| {
                 text(format!("{total:.1} sf"))
                     .font(BSC_MEDIUM)
                     .size(TEXT_12)
                     .wrapping(Wrapping::None)
-                    .color(tokens::muted()),
-            ]
+                    .color(tokens::muted())
+            }))
             .spacing(SPACE_1)
             .align_y(Alignment::Center)
             .width(Length::Fill)
@@ -920,14 +932,18 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
     // The eye, the lock and the menu are always there, in the same places, so
     // hiding or locking is one click and nothing shifts when the pointer
     // arrives. The eye and the lock are bright when on (shown, locked) and
-    // greyed out when off.
-    let tools = row![
+    // greyed out when off. A narrow panel keeps the room for the names: an open
+    // lock, and on touch screens the eye of a shown row, are then in the menu
+    // only.
+    let eye = (!(narrow && touch) || !r.visible).then(|| {
         kit::lit_icon_button(
             "eye",
             r.visible,
             Some(Message::LayerToggleVisible(id.to_owned())),
             d,
-        ),
+        )
+    });
+    let lock = (!narrow || r.locked).then(|| {
         kit::lit_icon_button(
             if r.locked {
                 "lock-simple"
@@ -937,16 +953,19 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
             r.locked,
             Some(Message::LayerToggleLocked(id.to_owned())),
             d,
-        ),
-        kit::icon_button(
+        )
+    });
+    let tools = row![]
+        .push(eye)
+        .push(lock)
+        .push(kit::icon_button(
             "dots-three",
             menu_open,
             Some(Message::LayerRowMenu(id.to_owned())),
             d,
-        ),
-    ]
-    .spacing(0)
-    .align_y(Alignment::Center);
+        ))
+        .spacing(0)
+        .align_y(Alignment::Center);
 
     // The grip: a narrow handle at the far left that starts the same drag the
     // row's name does (a wider target on touch screens). It lights up with the
@@ -979,7 +998,11 @@ fn layer_row<'a>(app: &'a App, r: &LayerRow, kind: RowKind, d: Density) -> Eleme
                 .size(TEXT_14)
                 .color(fg),
         )
-        .width(Length::Fixed(3.0 * d.min_target()))
+        .width(if narrow {
+            Length::Shrink
+        } else {
+            Length::Fixed(3.0 * d.min_target())
+        })
         .align_x(Alignment::End)
         .padding([0, 4]);
         let actions = column![value, tools].align_x(Alignment::End);

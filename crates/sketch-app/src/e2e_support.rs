@@ -213,25 +213,37 @@ pub(crate) fn scroll_areas(app: &App, size: iced::Size) -> Vec<ScrollArea> {
 
 /// Layout bounds of the first text widget containing `needle`.
 pub(crate) fn text_bounds(app: &App, size: iced::Size, needle: &str) -> Option<iced::Rectangle> {
+    bounds_of(app, size, needle, false)
+}
+
+/// Layout bounds of the container named `id` (`kit::with_id`).
+pub(crate) fn id_bounds(app: &App, size: iced::Size, id: &str) -> Option<iced::Rectangle> {
+    bounds_of(app, size, id, true)
+}
+
+fn bounds_of(app: &App, size: iced::Size, needle: &str, by_id: bool) -> Option<iced::Rectangle> {
     use iced_test::selector::{Candidate, Selector};
     use std::sync::{Arc, Mutex};
 
-    struct Collect(Arc<Mutex<Vec<iced::Rectangle>>>, String);
+    struct Collect(Arc<Mutex<Vec<iced::Rectangle>>>, String, bool);
     impl Selector for Collect {
         type Output = ();
         fn select(&mut self, candidate: Candidate<'_>) -> Option<()> {
-            if let Candidate::Text {
-                bounds, content, ..
-            } = candidate
-            {
-                if content.contains(&self.1) {
-                    self.0.lock().expect("collector").push(bounds);
+            let found = match candidate {
+                Candidate::Text {
+                    bounds, content, ..
+                } if !self.2 => content.contains(&self.1).then_some(bounds),
+                Candidate::Container { id, bounds, .. } if self.2 => {
+                    let named = iced::widget::Id::from(self.1.clone());
+                    (id == Some(&named)).then_some(bounds)
                 }
-            }
+                _ => None,
+            };
+            self.0.lock().expect("collector").extend(found);
             None
         }
         fn description(&self) -> String {
-            format!("text containing {:?}", self.1)
+            format!("{:?}", self.1)
         }
     }
 
@@ -251,7 +263,7 @@ pub(crate) fn text_bounds(app: &App, size: iced::Size, needle: &str) -> Option<i
         iced_test::runtime::user_interface::Cache::default(),
         &mut renderer,
     );
-    let mut operation = Collect(found.clone(), needle.to_owned()).find();
+    let mut operation = Collect(found.clone(), needle.to_owned(), by_id).find();
     ui.operate(
         &renderer,
         &mut iced_test::core::widget::operation::black_box(&mut operation),

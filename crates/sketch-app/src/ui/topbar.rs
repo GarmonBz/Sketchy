@@ -32,6 +32,87 @@ pub fn save_state_label(app: &App) -> String {
     }
 }
 
+/// How the Wide top bar fits its width. Each step gives up what is least
+/// missed, so that the window buttons at its end are never pushed out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BarFit {
+    /// 0: everything. 1: a short search field. 2: a search icon. 3: Review
+    /// report as an icon. 4: no save state. 5: no page arrows.
+    level: u8,
+    title_w: f32,
+    page_w: f32,
+}
+
+impl BarFit {
+    const ROOMY: Self = Self {
+        level: 0,
+        title_w: 200.0,
+        page_w: 280.0,
+    };
+
+    fn of(app: &App) -> Self {
+        let w = app.window_size.width;
+        if app.symbol_edit_session.is_some() {
+            return Self {
+                level: if w < 1280.0 { 2 } else { 0 },
+                ..Self::ROOMY
+            };
+        }
+        let chars = |s: &str| s.chars().count() as f32;
+        let title = (chars(&app.file_name) * 7.5 + 12.0).min(Self::ROOMY.title_w);
+        let page = (chars(&app.pages.page_name(app.pages.current)) * 6.5).min(Self::ROOMY.page_w);
+        let chip = chars(&save_state_label(app)) * 6.5 + 24.0;
+        for level in 0..=5 {
+            let room = w - Self::fixed(app.ui.density, level) - if level < 4 { chip } else { 0.0 };
+            let names = title + page;
+            if room >= names || level == 5 || (level == 4 && room >= 160.0) {
+                let title_w = title.min((room - page).max(room / 2.0)).max(40.0);
+                return Self {
+                    level,
+                    title_w: if room >= names {
+                        Self::ROOMY.title_w
+                    } else {
+                        title_w
+                    },
+                    page_w: if room >= names {
+                        Self::ROOMY.page_w
+                    } else {
+                        (room - title_w).max(40.0)
+                    },
+                };
+            }
+        }
+        unreachable!("the last level always fits")
+    }
+
+    /// What the bar takes besides the two names and the save state.
+    fn fixed(d: Density, level: u8) -> f32 {
+        let (all, icon) = match d {
+            Density::Comfortable => (970.0, 30.0),
+            Density::Touch => (1175.0, 52.0),
+        };
+        let arrows = if level >= 5 { 2.0 * (icon + 4.0) } else { 0.0 };
+        all - Self::saved(d, level) - arrows
+    }
+
+    /// What is saved to the right of Undo.
+    fn saved(d: Density, level: u8) -> f32 {
+        let icon = match d {
+            Density::Comfortable => 30.0,
+            Density::Touch => 52.0,
+        };
+        let search = match level {
+            0 => 0.0,
+            1 => SEARCH_W - SEARCH_SHORT_W,
+            _ => SEARCH_W - icon,
+        };
+        search + if level >= 3 { 107.0 - icon } else { 0.0 }
+    }
+}
+
+const SEARCH_W: f32 = 204.0;
+const SEARCH_SHORT_W: f32 = 132.0;
+
 /// Anchored popup origin `(x, y)` below the top bar's Undo button for `undo_history::layer`.
 pub fn undo_history_anchor(app: &App) -> (f32, f32) {
     let class = SizeClass::of(app.window_size.width);
@@ -49,7 +130,7 @@ pub fn undo_history_anchor(app: &App) -> (f32, f32) {
                 615.0
             } else {
                 565.0
-            };
+            } - BarFit::saved(d, BarFit::of(app).level);
             ((w - right_cluster).max(8.0), bar_h + 2.0)
         }
         SizeClass::Medium => {
@@ -74,7 +155,12 @@ pub fn top_bar<'a>(
 ) -> Element<'a, Message> {
     let compact = matches!(class, SizeClass::Compact);
     let menu_btn = menu_trigger(app.ui.menu_open, d, compact);
-    let doc_btn = doc_title_button(app, class);
+    let fit = if matches!(class, SizeClass::Wide) {
+        BarFit::of(app)
+    } else {
+        BarFit::ROOMY
+    };
+    let doc_btn = doc_title_button(app, class, fit.title_w);
 
     let mut left = row![app_mark(d), menu_btn]
         .spacing(if compact { SPACE_1 } else { SPACE_2 })
@@ -101,18 +187,18 @@ pub fn top_bar<'a>(
     }
     left = left.push(doc_btn);
 
-    if !compact {
+    if !compact && fit.level < 4 {
         left = left.push(save_state_chip(app));
     }
 
     let editing_symbol = app.symbol_edit_session.as_ref();
     let content: Element<'a, Message> = match class {
         SizeClass::Wide => {
-            let mut right = row![undo_redo_controls(app, d), search_trigger(class, d)]
+            let mut right = row![undo_redo_controls(app, d), search_trigger(fit.level, d)]
                 .spacing(SPACE_2)
                 .align_y(Alignment::Center);
             if editing_symbol.is_none() {
-                for el in primary_actions(app, class, d) {
+                for el in primary_actions(app, class, d, fit.level >= 3) {
                     right = right.push(el);
                 }
             }
@@ -121,9 +207,9 @@ pub fn top_bar<'a>(
             }
 
             let center = if let Some(session) = editing_symbol {
-                symbol_edit_strip(session, d, false)
+                symbol_edit_strip(session, d, false, app.window_size.width >= 1100.0)
             } else {
-                page_tabs_strip(app, d, false)
+                page_tabs_strip(app, d, fit.page_w, fit.level < 5)
             };
 
             row![
@@ -139,7 +225,7 @@ pub fn top_bar<'a>(
             .into()
         }
         SizeClass::Medium => {
-            let mut right = row![undo_redo_controls(app, d), search_trigger(class, d)]
+            let mut right = row![undo_redo_controls(app, d), search_trigger(2, d)]
                 .spacing(SPACE_2)
                 .align_y(Alignment::Center);
             if editing_symbol.is_none() {
@@ -161,7 +247,7 @@ pub fn top_bar<'a>(
                 ));
             }
             if editing_symbol.is_none() {
-                for el in primary_actions(app, class, d) {
+                for el in primary_actions(app, class, d, false) {
                     right = right.push(el);
                 }
             }
@@ -176,11 +262,11 @@ pub fn top_bar<'a>(
                 .into()
         }
         SizeClass::Compact => {
-            let mut right = row![search_trigger(class, d)]
+            let mut right = row![search_trigger(2, d)]
                 .spacing(SPACE_1)
                 .align_y(Alignment::Center);
             if editing_symbol.is_none() {
-                for el in primary_actions(app, class, d) {
+                for el in primary_actions(app, class, d, false) {
                     right = right.push(el);
                 }
             }
@@ -242,7 +328,7 @@ pub fn page_bar<'a>(
         if compact {
             content = content.push(undo_redo_controls(app, d));
         }
-        content = content.push(symbol_edit_strip(session, d, compact));
+        content = content.push(symbol_edit_strip(session, d, compact, true));
         return container(content)
             .height(Length::Fixed(PAGE_BAR_H))
             .padding([0.0, if compact { SPACE_2 } else { SPACE_3 }])
@@ -281,7 +367,13 @@ pub fn page_bar<'a>(
 
     container(
         row![
-            container(page_tabs_strip(app, d, compact)).width(Length::Fill),
+            container(page_tabs_strip(
+                app,
+                d,
+                if compact { 120.0 } else { 280.0 },
+                true
+            ))
+            .width(Length::Fill),
             right,
         ]
         .spacing(SPACE_2)
@@ -349,10 +441,10 @@ fn menu_trigger<'a>(open: bool, d: Density, compact: bool) -> Element<'a, Messag
     kit::with_id("menu", btn)
 }
 
-fn doc_title_button<'a>(app: &'a App, class: SizeClass) -> Element<'a, Message> {
+fn doc_title_button<'a>(app: &'a App, class: SizeClass, wide_w: f32) -> Element<'a, Message> {
     let label_text = app.file_name.as_str();
     let max_w = match class {
-        SizeClass::Wide => 200.0,
+        SizeClass::Wide => wide_w,
         SizeClass::Medium => 180.0,
         SizeClass::Compact => 112.0,
     };
@@ -361,6 +453,7 @@ fn doc_title_button<'a>(app: &'a App, class: SizeClass) -> Element<'a, Message> 
             text(label_text)
                 .font(BARLOW_SEMIBOLD)
                 .size(TEXT_14)
+                .wrapping(iced::widget::text::Wrapping::None)
                 .color(tokens::text()),
         )
         .padding([3, 6])
@@ -418,6 +511,7 @@ fn symbol_edit_strip<'a>(
     session: &'a crate::SymbolEditSession,
     d: Density,
     compact: bool,
+    grid_note: bool,
 ) -> Element<'a, Message> {
     let locked_note = (!session.locked_entities.is_empty()).then(|| {
         let count = session.locked_entities.len();
@@ -456,12 +550,14 @@ fn symbol_edit_strip<'a>(
         if let Some(note) = locked_note {
             r = r.push(note);
         }
-        r = r.push(
-            text("Inch grid (1' = 12\")")
-                .font(BARLOW_MEDIUM)
-                .size(TEXT_11)
-                .color(tokens::muted()),
-        );
+        if grid_note {
+            r = r.push(
+                text("Inch grid (1' = 12\")")
+                    .font(BARLOW_MEDIUM)
+                    .size(TEXT_11)
+                    .color(tokens::muted()),
+            );
+        }
     }
     r = r
         .push(kit::text_button(
@@ -477,7 +573,12 @@ fn symbol_edit_strip<'a>(
     r.into()
 }
 
-fn page_tabs_strip<'a>(app: &'a App, d: Density, compact: bool) -> Element<'a, Message> {
+fn page_tabs_strip<'a>(
+    app: &'a App,
+    d: Density,
+    name_w: f32,
+    arrows: bool,
+) -> Element<'a, Message> {
     let count = app.pages.len();
     let current = app.pages.current.min(count.saturating_sub(1));
     let h = if matches!(d, Density::Touch) {
@@ -507,7 +608,6 @@ fn page_tabs_strip<'a>(app: &'a App, d: Density, compact: bool) -> Element<'a, M
 
     // One control for the current page: its name, "n / total", and a caret.
     // Press opens the page list; right-click or long-press opens the page menu.
-    let name_w = if compact { 120.0 } else { 280.0 };
     let body = row![
         container(
             text(app.pages.page_name(current))
@@ -579,10 +679,14 @@ fn page_tabs_strip<'a>(app: &'a App, d: Density, compact: bool) -> Element<'a, M
         iced::widget::tooltip::Position::Bottom,
     );
 
-    row![prev, switcher, next, page_menu_btn, add_btn]
-        .spacing(SPACE_1)
-        .align_y(Alignment::Center)
-        .into()
+    if arrows {
+        row![prev, switcher, next, page_menu_btn, add_btn]
+    } else {
+        row![switcher, page_menu_btn, add_btn]
+    }
+    .spacing(SPACE_1)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 fn undo_redo_controls<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
@@ -657,8 +761,14 @@ fn undo_redo_controls<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         .into()
 }
 
-fn search_trigger<'a>(class: SizeClass, d: Density) -> Element<'a, Message> {
-    if !matches!(class, SizeClass::Wide) {
+/// The command search: a field, a short one from `level` 1, an icon from 2.
+fn search_trigger<'a>(level: u8, d: Density) -> Element<'a, Message> {
+    let (words, width) = if level == 0 {
+        ("Search commands", SEARCH_W)
+    } else {
+        ("Search", SEARCH_SHORT_W)
+    };
+    if level >= 2 {
         return kit::tooltip(
             kit::icon_button(
                 "magnifying-glass",
@@ -680,7 +790,7 @@ fn search_trigger<'a>(class: SizeClass, d: Density) -> Element<'a, Message> {
         container(
             row![
                 icons::mono("magnifying-glass", 14.0, tokens::muted()),
-                text("Search commands")
+                text(words)
                     .font(BARLOW)
                     .size(TEXT_12)
                     .color(tokens::muted())
@@ -706,7 +816,7 @@ fn search_trigger<'a>(class: SizeClass, d: Density) -> Element<'a, Message> {
             .align_y(Alignment::Center)
             .width(Length::Fill),
         )
-        .width(Length::Fixed(204.0))
+        .width(Length::Fixed(width))
         .height(Length::Fixed(h))
         .padding([0, 8])
         .align_y(Alignment::Center),
@@ -732,7 +842,12 @@ fn search_trigger<'a>(class: SizeClass, d: Density) -> Element<'a, Message> {
     .into()
 }
 
-fn primary_actions<'a>(app: &'a App, class: SizeClass, d: Density) -> Vec<Element<'a, Message>> {
+fn primary_actions<'a>(
+    app: &'a App,
+    class: SizeClass,
+    d: Density,
+    review_icon: bool,
+) -> Vec<Element<'a, Message>> {
     if matches!(class, SizeClass::Compact) {
         return vec![kit::with_id(
             "export",
@@ -762,11 +877,16 @@ fn primary_actions<'a>(app: &'a App, class: SizeClass, d: Density) -> Vec<Elemen
     }
 
     if cfg!(windows) && !app.ui.prefer_export_primary {
-        let send_btn = kit::primary_button(
-            "Review report",
-            Some(Message::Guide(guide::GuideMsg::OpenReview)),
-            d,
-        );
+        let review = Some(Message::Guide(guide::GuideMsg::OpenReview));
+        let send_btn = if review_icon {
+            kit::tooltip(
+                kit::icon_button("arrow-square-in", false, review, d),
+                "Review report",
+                iced::widget::tooltip::Position::Bottom,
+            )
+        } else {
+            kit::primary_button("Review report", review, d)
+        };
         let export_more = kit::with_id(
             "export",
             kit::tooltip(
@@ -844,7 +964,7 @@ pub(super) fn window_controls<'a>(app: &'a App, compact: bool) -> Element<'a, Me
     .on_enter(Message::CloseHover(true))
     .on_exit(Message::CloseHover(false));
 
-    row![
+    let buttons = row![
         caption_btn(
             "minus",
             Message::Minimize,
@@ -862,8 +982,8 @@ pub(super) fn window_controls<'a>(app: &'a App, compact: bool) -> Element<'a, Me
         close_btn,
     ]
     .spacing(2)
-    .align_y(Alignment::Center)
-    .into()
+    .align_y(Alignment::Center);
+    kit::with_id("window-controls", buttons)
 }
 
 fn totals_chip<'a>(app: &'a App, compact: bool) -> Element<'a, Message> {
