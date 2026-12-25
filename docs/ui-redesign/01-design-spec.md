@@ -73,6 +73,10 @@ Two densities. All sizes below are logical pixels.
 | Inspector width | 280 | 320 |
 | Icon size | 20 | 20 to 24 |
 
+A third size, Slim, is not a setting. The Wide layout uses it while the window is
+docked in another program and the density is Comfortable: bar 36 (no view row), tool
+dock 40, rows 28, fields 26, tool buttons 34 x 32, Areas 200, inspector 232, icons 18.
+
 Density is Touch when the platform is Android, when Options > General > Input mode is
 "Touch", or after the first touch event in a session. Otherwise Comfortable.
 

@@ -1,5 +1,20 @@
 # Sketch Rust — STATUS ledger
 
+Docked inside the Appraisal Workbench, Sketch uses a slim size (owner choice
+"A, slim bars", 2026-12-25). Only then: the window finds out from its own style
+whether another program holds it, asked when it is moved, resized or focused
+and once 0.7 s later. Checked with the real program in a host window.
+One 36 px bar has the document, pages, Undo and the view controls as icons; the
+tool dock is 40 high and names only the active tool; Areas is 200 wide with one
+line per area, and properties 232 wide. At 1094 x 536 the drawing gets 662 x 460
+with both panels open, against 594 x 354. The bar's window buttons are gone,
+since the workbench has them. New layer folder is in the Areas menu, Undo
+history and page options are on a right-click, zoom to rectangle is in Pan's
+menu. The standalone window, Touch, and a window under 1000 wide keep their
+layouts. New tests: `a_docked_window_has_the_slim_layout`,
+`the_slim_bar_keeps_the_symbol_shape_buttons`. Not bumped to a new
+version and not packaged.
+
 The Areas panel opens at 220, the narrowest it can be dragged to, instead of
 264 (300 in Touch). A sketch saved with a dragged width keeps it. Under the old
 widths its rows leave the names room: an open lock (in Touch also the eye of a

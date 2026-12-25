@@ -112,6 +112,10 @@ after the first touch in a session.
 | Inspector width | 280 | 320 |
 | Icon | 20 | 22 |
 
+A third size, Slim, is not a setting. The Wide layout uses it while the window is
+docked in another program and the density is Mouse: bar 36 (no view row), tool
+dock 40, rows 28, fields 26, tool buttons 34 x 32, Areas 200, inspector 232, icons 18.
+
 Spacing steps: 4, 8, 12, 16, 24. Corner radius: 6 for controls, 8 for tiles, 10 for
 pop-ups and dialogs, 14 for the tray, 16 for sheets. Floating parts have a soft shadow
 and a 1 px rule outline.

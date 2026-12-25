@@ -11,7 +11,7 @@ use crate::statusbar::StatusMsg;
 use crate::theme::over;
 use crate::ui::fonts::{BARLOW, BARLOW_MEDIUM, BARLOW_SEMIBOLD, BSC_MEDIUM};
 use crate::ui::kit::{self, MenuEntry};
-use crate::ui::layout::{SizeClass, DOC_BAR_H, PAGE_BAR_H};
+use crate::ui::layout::{self, doc_bar_h, SizeClass, PAGE_BAR_H};
 use crate::ui::tokens::{
     self, Density, RADIUS_CONTROL, RADIUS_DIALOG, SPACE_1, SPACE_2, SPACE_3, TEXT_11, TEXT_12,
     TEXT_14,
@@ -63,7 +63,8 @@ impl BarFit {
         let page = (chars(&app.pages.page_name(app.pages.current)) * 6.5).min(Self::ROOMY.page_w);
         let chip = chars(&save_state_label(app)) * 6.5 + 24.0;
         for level in 0..=5 {
-            let room = w - Self::fixed(app.ui.density, level) - if level < 4 { chip } else { 0.0 };
+            let room =
+                w - Self::fixed(layout::density(app), level) - if level < 4 { chip } else { 0.0 };
             let names = title + page;
             if room >= names || level == 5 || (level == 4 && room >= 160.0) {
                 let title_w = title.min((room - page).max(room / 2.0)).max(40.0);
@@ -88,7 +89,7 @@ impl BarFit {
     /// What the bar takes besides the two names and the save state.
     fn fixed(d: Density, level: u8) -> f32 {
         let (all, icon) = match d {
-            Density::Comfortable => (970.0, 30.0),
+            Density::Comfortable | Density::Slim => (970.0, 30.0),
             Density::Touch => (1175.0, 52.0),
         };
         let arrows = if level >= 5 { 2.0 * (icon + 4.0) } else { 0.0 };
@@ -98,7 +99,7 @@ impl BarFit {
     /// What is saved to the right of Undo.
     fn saved(d: Density, level: u8) -> f32 {
         let icon = match d {
-            Density::Comfortable => 30.0,
+            Density::Comfortable | Density::Slim => 30.0,
             Density::Touch => 52.0,
         };
         let search = match level {
@@ -116,13 +117,16 @@ const SEARCH_SHORT_W: f32 = 132.0;
 /// Anchored popup origin `(x, y)` below the top bar's Undo button for `undo_history::layer`.
 pub fn undo_history_anchor(app: &App) -> (f32, f32) {
     let class = SizeClass::of(app.window_size.width);
-    let d = app.ui.density;
+    let d = layout::density(app);
     let w = app.window_size.width;
     let bar_h = if class == SizeClass::Wide {
-        DOC_BAR_H
+        doc_bar_h(d)
     } else {
         d.bar_h()
     };
+    if d == Density::Slim {
+        return (slim_undo_x(app), bar_h + 2.0);
+    }
     let (x, y) = match class {
         SizeClass::Wide => {
             // Right cluster sits at the right edge; Undo is left of Search + Primary + Window controls.
@@ -153,6 +157,9 @@ pub fn top_bar<'a>(
     d: Density,
     has_selection: bool,
 ) -> Element<'a, Message> {
+    if d == Density::Slim {
+        return slim_bar(app, d);
+    }
     let compact = matches!(class, SizeClass::Compact);
     let menu_btn = menu_trigger(app.ui.menu_open, d, compact);
     let fit = if matches!(class, SizeClass::Wide) {
@@ -283,7 +290,7 @@ pub fn top_bar<'a>(
     };
 
     let bar_h = if matches!(class, SizeClass::Wide) {
-        DOC_BAR_H
+        doc_bar_h(d)
     } else {
         d.bar_h()
     };
@@ -300,6 +307,148 @@ pub fn top_bar<'a>(
     container(drag_bar)
         .width(Length::Fill)
         .height(Length::Fixed(bar_h))
+        .style(|_| container::Style {
+            background: Some(Background::Color(tokens::chrome())),
+            border: Border {
+                color: tokens::rule(),
+                width: 1.0,
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// What the slim bar leaves out, and how wide its names may be.
+struct SlimFit {
+    saved: bool,
+    arrows: bool,
+    review_word: bool,
+    title_w: f32,
+    page_w: f32,
+}
+
+impl SlimFit {
+    fn of(app: &App) -> Self {
+        let chars = |s: &str| s.chars().count() as f32;
+        let title = (chars(&app.file_name) * 7.5 + 12.0).min(200.0);
+        let page = (chars(&app.pages.page_name(app.pages.current)) * 6.5).min(200.0);
+        let saved_w = chars(&save_state_label(app)) * 6.0 + 24.0;
+        let underlay = if super::controls::shows_underlay(app) {
+            30.0
+        } else {
+            0.0
+        };
+        // Everything besides the names, the save state, the arrows and the
+        // word on the Review button.
+        let mut room = app.window_size.width - 776.0 - underlay - title - page;
+        let mut take = |w: f32| {
+            let fits = room >= w;
+            if fits {
+                room -= w;
+            }
+            fits
+        };
+        let review_word = take(42.0);
+        let arrows = take(60.0);
+        let saved = take(saved_w);
+        let short = (-room).max(0.0);
+        let title_w = (title - short).max(60.0);
+        Self {
+            saved,
+            arrows,
+            review_word,
+            title_w,
+            page_w: (page - (short - (title - title_w))).max(40.0),
+        }
+    }
+}
+
+/// Left edge of Undo in the slim bar, for its history list.
+fn slim_undo_x(app: &App) -> f32 {
+    let fit = SlimFit::of(app);
+    let saved = if fit.saved {
+        save_state_label(app).chars().count() as f32 * 6.0 + 24.0
+    } else {
+        0.0
+    };
+    let page = if fit.arrows { 60.0 } else { 0.0 } + fit.page_w + 100.0;
+    160.0 + fit.title_w + saved + page
+}
+
+/// The one bar of a docked window: the document, its pages, Undo, the view
+/// controls and the report. The program around it has the window buttons.
+fn slim_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
+    let fit = SlimFit::of(app);
+    let tip = iced::widget::tooltip::Position::Bottom;
+    let mut bar = row![
+        app_mark(d),
+        kit::with_id(
+            "menu",
+            kit::text_button_with(
+                "Menu",
+                Some(Message::Ui(UiMsg::ToggleMenu)),
+                d,
+                app.ui.menu_open,
+                false
+            )
+        ),
+    ]
+    .spacing(SPACE_1)
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+
+    if let Some(session) = app.symbol_edit_session.as_ref() {
+        let roomy = app.window_size.width >= 1200.0;
+        bar = bar.push(
+            container(symbol_edit_strip(session, d, !roomy, false))
+                .width(Length::Fill)
+                .clip(true),
+        );
+    } else {
+        bar = bar
+            .push(kit::with_id(
+                "open",
+                kit::tooltip(
+                    kit::icon_button("folder-open", false, Some(Message::OpenFile), d),
+                    crate::input::localize_shortcut("Open (Ctrl+O)"),
+                    tip,
+                ),
+            ))
+            .push(kit::with_id(
+                "save",
+                kit::tooltip(
+                    kit::icon_button("floppy-disk", false, Some(Message::SaveFile), d),
+                    crate::input::localize_shortcut("Save (Ctrl+S)"),
+                    tip,
+                ),
+            ))
+            .push(doc_title_button(app, SizeClass::Wide, fit.title_w));
+        if fit.saved {
+            bar = bar.push(save_state_chip(app));
+        }
+        bar = bar.push(page_tabs_strip(app, d, fit.page_w, fit.arrows));
+    }
+    bar = bar
+        .push(undo_redo_controls(app, d))
+        .push(
+            app.symbol_edit_session
+                .is_none()
+                .then(|| Space::new().width(Length::Fill)),
+        )
+        .push(super::controls::slim_controls(app, d))
+        .push(search_trigger(2, d));
+    if app.symbol_edit_session.is_none() {
+        for el in primary_actions(app, SizeClass::Wide, d, !fit.review_word) {
+            bar = bar.push(el);
+        }
+    }
+
+    container(bar)
+        .width(Length::Fill)
+        .height(Length::Fixed(doc_bar_h(d)))
+        .padding([0.0, SPACE_2])
+        .align_y(Alignment::Center)
         .style(|_| container::Style {
             background: Some(Background::Color(tokens::chrome())),
             border: Border {
@@ -397,7 +546,7 @@ pub fn page_bar<'a>(
 
 /// Overlay layer for top-bar popups (page tab context menu, Export menu, All pages navigator).
 pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
-    let d = app.ui.density;
+    let d = layout::density(app);
     if let Some(index) = app.ui.page_menu.filter(|&i| i < app.pages.len()) {
         return Some(page_menu_overlay(app, index, d));
     }
@@ -540,12 +689,20 @@ fn symbol_edit_strip<'a>(
         })
     });
 
-    let mut r = row![text(format!("Editing symbol: {}", session.symbol_name))
+    let title = text(format!("Editing symbol: {}", session.symbol_name))
         .font(BARLOW_SEMIBOLD)
         .size(if compact { TEXT_12 } else { TEXT_14 })
-        .color(tokens::text()),]
-    .spacing(SPACE_2)
-    .align_y(Alignment::Center);
+        .color(tokens::text());
+    // In the slim bar a long name gives way to the two buttons.
+    let title: Element<'a, Message> = if d == Density::Slim {
+        container(title.wrapping(iced::widget::text::Wrapping::None))
+            .width(Length::Fill)
+            .clip(true)
+            .into()
+    } else {
+        title.into()
+    };
+    let mut r = row![title].spacing(SPACE_2).align_y(Alignment::Center);
     if !compact {
         if let Some(note) = locked_note {
             r = r.push(note);
@@ -565,10 +722,9 @@ fn symbol_edit_strip<'a>(
             Some(Message::CancelSymbolShape),
             d,
         ))
-        .push(kit::primary_button(
-            "Save shape",
-            Some(Message::SaveSymbolShape),
-            d,
+        .push(kit::with_id(
+            "symbol-shape-save",
+            kit::primary_button("Save shape", Some(Message::SaveSymbolShape), d),
         ));
     r.into()
 }
@@ -584,7 +740,7 @@ fn page_tabs_strip<'a>(
     let h = if matches!(d, Density::Touch) {
         36.0
     } else {
-        28.0
+        d.min_target().min(28.0)
     };
 
     let step = |icon: &'static str, label: &'static str, target: Option<usize>| {
@@ -679,7 +835,14 @@ fn page_tabs_strip<'a>(
         iced::widget::tooltip::Position::Bottom,
     );
 
-    if arrows {
+    if d == Density::Slim {
+        // A right-click on the switcher opens the page options.
+        row![]
+            .push(arrows.then_some(prev))
+            .push(switcher)
+            .push(arrows.then_some(next))
+            .push(add_btn)
+    } else if arrows {
         row![prev, switcher, next, page_menu_btn, add_btn]
     } else {
         row![switcher, page_menu_btn, add_btn]
@@ -755,6 +918,10 @@ fn undo_redo_controls<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         iced::widget::tooltip::Position::Bottom,
     );
 
+    if d == Density::Slim {
+        // A right-click on Undo opens the history.
+        return row![undo_btn, redo_btn].spacing(2).into();
+    }
     row![undo_btn, history_tip, redo_btn]
         .spacing(2)
         .align_y(Alignment::Center)
@@ -885,7 +1052,15 @@ fn primary_actions<'a>(
                 iced::widget::tooltip::Position::Bottom,
             )
         } else {
-            kit::primary_button("Review report", review, d)
+            kit::primary_button(
+                if d == Density::Slim {
+                    "Review"
+                } else {
+                    "Review report"
+                },
+                review,
+                d,
+            )
         };
         let export_more = kit::with_id(
             "export",
@@ -1005,7 +1180,7 @@ fn totals_chip<'a>(app: &'a App, compact: bool) -> Element<'a, Message> {
         label,
         false,
         Some(Message::Ui(UiMsg::ToggleLedger)),
-        app.ui.density,
+        layout::density(app),
     )
 }
 
@@ -1106,7 +1281,7 @@ fn page_menu_overlay<'a>(app: &'a App, index: usize, d: Density) -> Element<'a, 
         .spacing(4);
 
     let top_pad = match SizeClass::of(app.window_size.width) {
-        SizeClass::Wide => DOC_BAR_H + 4.0,
+        SizeClass::Wide => doc_bar_h(d) + 4.0,
         SizeClass::Medium | SizeClass::Compact => d.bar_h() + PAGE_BAR_H + 4.0,
     };
 
@@ -1191,7 +1366,7 @@ fn export_menu_overlay<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         .height(Length::Fill)
         .padding(Padding {
             top: if matches!(SizeClass::of(app.window_size.width), SizeClass::Wide) {
-                DOC_BAR_H + 4.0
+                doc_bar_h(d) + 4.0
             } else {
                 d.bar_h() + 4.0
             },
@@ -1221,7 +1396,7 @@ fn pages_nav_overlay<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
         });
 
     let top_pad = match SizeClass::of(app.window_size.width) {
-        SizeClass::Wide => DOC_BAR_H + 4.0,
+        SizeClass::Wide => doc_bar_h(d) + 4.0,
         SizeClass::Medium | SizeClass::Compact => d.bar_h() + PAGE_BAR_H + 4.0,
     };
 

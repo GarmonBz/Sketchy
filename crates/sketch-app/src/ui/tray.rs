@@ -186,6 +186,29 @@ impl TrayTool {
     }
 }
 
+/// Width of the slim dock's active tool, which also shows its name.
+const SLIM_ACTIVE_W: f32 = 92.0;
+
+/// What the active tool takes more than the others.
+pub fn active_extra(d: Density) -> f32 {
+    match d {
+        Density::Slim => SLIM_ACTIVE_W - d.tray_button().0,
+        _ => 0.0,
+    }
+}
+
+/// Middle of a tool's tile, measured from the left of the first one.
+fn tile_center(app: &App, index: usize, d: Density) -> f32 {
+    let w = d.tray_button().0;
+    let active = TrayTool::ALL.iter().position(|t| t.is_active(app));
+    let extra = match active {
+        Some(a) if a < index => active_extra(d),
+        Some(a) if a == index => active_extra(d) / 2.0,
+        _ => 0.0,
+    };
+    index as f32 * (w + TRAY_GAP) + w / 2.0 + extra
+}
+
 /// Tray card placed in the same dock row as the drawing controls. Its width
 /// includes the surface padding and is bounded by the actual canvas width.
 pub fn dock_card<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
@@ -203,7 +226,12 @@ pub fn dock_card<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
                 continue;
             }
         }
-        strip = strip.push(tray_tile(app, *tool, d));
+        strip = strip.push(if d == Density::Slim {
+            let named = TrayTool::ALL.iter().position(|t| t.is_active(app)) == Some(index);
+            slim_tile(app, *tool, named, d)
+        } else {
+            tray_tile(app, *tool, d)
+        });
     }
 
     let scroll = scrollable(strip)
@@ -215,7 +243,8 @@ pub fn dock_card<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
             scrollable::Scrollbar::new().width(0).scroller_width(0),
         ));
     if SizeClass::of(app.window_size.width) == SizeClass::Wide {
-        container(scroll).padding(TRAY_PAD).into()
+        let across = if d == Density::Slim { 3.0 } else { TRAY_PAD };
+        container(scroll).padding([across, TRAY_PAD]).into()
     } else {
         kit::tray_surface(scroll)
     }
@@ -266,37 +295,46 @@ pub fn dock_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
                 guidance_text.into()
             };
         let status = kit::tooltip(status, guidance, Position::Top);
-        let left = column![
-            status,
-            text(format!("Tool · {name}"))
-                .font(BARLOW_SEMIBOLD)
-                .size(TEXT_11)
-                .width(Length::Fill)
-                .wrapping(iced::widget::text::Wrapping::None)
-                .color(tokens::muted())
-        ]
-        .spacing(4);
-        let right = column![
-            kit::tooltip(
-                container(
-                    text(page.clone())
-                        .font(BSC_SEMIBOLD)
-                        .size(TEXT_12)
-                        .wrapping(iced::widget::text::Wrapping::None)
-                        .color(tokens::text()),
-                )
-                .clip(true),
-                page,
-                Position::Top,
-            ),
-            text("F1 Key guide")
-                .font(BSC_SEMIBOLD)
-                .size(TEXT_11)
-                .wrapping(iced::widget::text::Wrapping::None)
-                .color(tokens::muted()),
-        ]
-        .spacing(4)
-        .align_x(Alignment::End);
+        let slim = d == Density::Slim;
+        // Slim has one line: the active tool is named in the dock itself.
+        let left = column![status]
+            .push((!slim).then(|| {
+                text(format!("Tool · {name}"))
+                    .font(BARLOW_SEMIBOLD)
+                    .size(TEXT_11)
+                    .width(Length::Fill)
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .color(tokens::muted())
+            }))
+            .spacing(4);
+        let page_text = kit::tooltip(
+            container(
+                text(page.clone())
+                    .font(BSC_SEMIBOLD)
+                    .size(TEXT_12)
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .color(tokens::text()),
+            )
+            .clip(true),
+            page,
+            Position::Top,
+        );
+        let key_guide = text(if slim { "F1" } else { "F1 Key guide" })
+            .font(BSC_SEMIBOLD)
+            .size(TEXT_11)
+            .wrapping(iced::widget::text::Wrapping::None)
+            .color(tokens::muted());
+        let right: Element<'a, Message> = if slim {
+            row![page_text, key_guide]
+                .spacing(SPACE_2)
+                .align_y(Alignment::Center)
+                .into()
+        } else {
+            column![page_text, key_guide]
+                .spacing(4)
+                .align_x(Alignment::End)
+                .into()
+        };
         row![
             container(left)
                 .width(Length::Fill)
@@ -315,7 +353,7 @@ pub fn dock_bar<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     };
     container(tools)
         .width(Length::Fill)
-        .height(Length::Fixed(layout::DOCK_H))
+        .height(Length::Fixed(layout::dock_h(d)))
         .align_y(Alignment::Center)
         .padding([0.0, 12.0])
         .style(|_| container::Style {
@@ -513,6 +551,84 @@ fn tray_tile<'a>(app: &'a App, tool: TrayTool, d: Density) -> Element<'a, Messag
         )
     };
 
+    kit::with_id(tool.mcp_id(), interactive)
+}
+
+/// One tool of the slim dock: its icon, and its name while `named`.
+fn slim_tile<'a>(app: &'a App, tool: TrayTool, named: bool, d: Density) -> Element<'a, Message> {
+    let has_fly = tool.has_flyout();
+    let lit = tool.is_active(app) || app.ui.tray_flyout == Some(tool);
+    let on_press = if tool.is_active(app) && has_fly {
+        Message::Ui(UiMsg::ToggleTrayFlyout(Some(tool)))
+    } else {
+        tool.primary_message()
+    };
+    let dark = crate::theme::interface_theme() == crate::theme::InterfaceTheme::Dark;
+    let (bg, fg) = match (lit, dark) {
+        (true, true) => (tokens::focus(), tokens::bar()),
+        (true, false) => (tokens::accent(), tokens::on_accent()),
+        (false, _) => (Color::TRANSPARENT, tokens::text()),
+    };
+    let mut face = row![if lit {
+        icons::mono(tool.icon(), d.icon_size(), fg)
+    } else if dark {
+        icons::mono(
+            tool.icon(),
+            d.icon_size(),
+            kit::dark_tool_color(tool.icon()),
+        )
+    } else {
+        icons::tinted(tool.icon(), false, d.icon_size(), fg)
+    }]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    if named {
+        face = face.push(
+            text(tool.label())
+                .font(BARLOW_SEMIBOLD)
+                .size(TEXT_12)
+                .color(fg),
+        );
+    }
+    if has_fly {
+        let mark = if lit { fg } else { tokens::muted() };
+        face = face.spacing(if named { 5 } else { 1 });
+        face = face.push(icons::mono("caret-up", 8.0, mark));
+    }
+    let (tile_w, tile_h) = d.tray_button();
+    let btn = button(
+        container(face)
+            .width(Length::Fixed(if named { SLIM_ACTIVE_W } else { tile_w }))
+            .height(Length::Fixed(tile_h))
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center),
+    )
+    .padding(0)
+    .on_press(on_press)
+    .style(move |_, status| button::Style {
+        background: Some(Background::Color(match status {
+            button::Status::Hovered if !lit => tokens::hover(),
+            button::Status::Pressed => tokens::pressed(),
+            _ => bg,
+        })),
+        text_color: fg,
+        border: Border {
+            radius: RADIUS_CONTROL.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    });
+    let tip = format!(
+        "{}: {}",
+        tool.label(),
+        crate::input::localize_shortcut(tool.tooltip())
+    );
+    let btn = kit::tooltip(btn, tip, Position::Top);
+    let interactive: Element<'a, Message> = if has_fly {
+        kit::context_press(btn, Message::Ui(UiMsg::ToggleTrayFlyout(Some(tool))))
+    } else {
+        btn
+    };
     kit::with_id(tool.mcp_id(), interactive)
 }
 
@@ -766,7 +882,8 @@ fn wall_shape_entries(kind: WallType, line_checked: bool) -> Vec<MenuEntry<'stat
 }
 
 fn flyout_overlay<'a>(app: &'a App, tool: TrayTool) -> Element<'a, Message> {
-    let d = app.ui.density;
+    let chosen = app.ui.density;
+    let d = layout::density(app);
     let class = SizeClass::of(app.window_size.width);
     let entries = flyout_entries(app, tool);
     let width = 224.0;
@@ -790,21 +907,22 @@ fn flyout_overlay<'a>(app: &'a App, tool: TrayTool) -> Element<'a, Message> {
         ..container::Style::default()
     });
 
-    let card = column![header, kit::menu(entries, width, d)]
+    let card = column![header, kit::menu(entries, width, chosen)]
         .width(Length::Fixed(width))
         .spacing(4);
 
     let bottom_pad = match class {
         SizeClass::Compact => d.bar_h() + 8.0,
-        SizeClass::Wide => layout::DOCK_H + 8.0,
+        SizeClass::Wide => layout::dock_h(d) + 8.0,
         SizeClass::Medium => DrawingChrome::for_app(app).tray_clearance(),
     };
 
     let canvas = layout::canvas_rect(app);
     let chrome = DrawingChrome::for_app(app);
-    let index = TrayTool::ALL.iter().position(|t| *t == tool).unwrap_or(0) as f32;
-    let natural =
-        TrayTool::ALL.len() as f32 * (d.tray_button().0 + TRAY_GAP) - TRAY_GAP + TRAY_PAD * 2.0;
+    let index = TrayTool::ALL.iter().position(|t| *t == tool).unwrap_or(0);
+    let natural = TrayTool::ALL.len() as f32 * (d.tray_button().0 + TRAY_GAP) - TRAY_GAP
+        + TRAY_PAD * 2.0
+        + active_extra(d);
     let scroll_x = app
         .ui
         .tray_scroll_x
@@ -814,9 +932,7 @@ fn flyout_overlay<'a>(app: &'a App, tool: TrayTool) -> Element<'a, Message> {
     } else {
         canvas.x + (canvas.width - chrome.tray_width) / 2.0
     };
-    let tool_x =
-        tray_origin_x + TRAY_PAD + index * (d.tray_button().0 + TRAY_GAP) + d.tray_button().0 / 2.0
-            - scroll_x;
+    let tool_x = tray_origin_x + TRAY_PAD + tile_center(app, index, d) - scroll_x;
     let (clamp_left, clamp_right) = if class == SizeClass::Wide {
         (
             CHROME_INSET,

@@ -58,7 +58,7 @@ fn top_layout_metrics(app: &App, show_underlay: bool) -> TopLayoutMetrics {
 
 #[cfg(test)]
 pub(crate) fn zoom_row(app: &App) -> usize {
-    let show_underlay = app.pages.len() > 1 || app.pages.underlay_label() != "Underlay: None";
+    let show_underlay = shows_underlay(app);
     if top_layout_metrics(app, show_underlay).single_row {
         1
     } else {
@@ -66,11 +66,198 @@ pub(crate) fn zoom_row(app: &App) -> usize {
     }
 }
 
+/// The underlay control shows once there is a page to lay under this one.
+pub fn shows_underlay(app: &App) -> bool {
+    app.pages.len() > 1 || app.pages.underlay_label() != "Underlay: None"
+}
+
+/// A view switch drawn as its icon, with an optional short value beside it.
+fn icon_switch<'a>(
+    icon: &'static str,
+    value: Option<String>,
+    tip: String,
+    active: bool,
+    on_press: Message,
+    d: Density,
+) -> Element<'a, Message> {
+    let fg = if active {
+        tokens::accent()
+    } else {
+        tokens::text()
+    };
+    let mut face = row![if active {
+        icons::mono(icon, 16.0, tokens::link())
+    } else {
+        icons::tinted(icon, false, 16.0, fg)
+    }]
+    .spacing(SPACE_1)
+    .align_y(Alignment::Center);
+    if let Some(value) = value {
+        face = face.push(
+            text(value)
+                .font(BARLOW_MEDIUM)
+                .size(TEXT_12)
+                .color(if active {
+                    tokens::link()
+                } else {
+                    tokens::text()
+                }),
+        );
+    }
+    let btn = button(
+        container(face)
+            .height(Length::Fixed(d.min_target()))
+            .padding([0, 5])
+            .align_y(Alignment::Center),
+    )
+    .padding(0)
+    .on_press(on_press)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if active {
+                tokens::accent_soft()
+            } else if hovered {
+                tokens::hover()
+            } else {
+                Color::TRANSPARENT
+            })),
+            border: Border {
+                color: if active {
+                    tokens::accent()
+                } else {
+                    Color::TRANSPARENT
+                },
+                width: 1.0,
+                radius: RADIUS_CONTROL.into(),
+            },
+            ..button::Style::default()
+        }
+    });
+    kit::tooltip(btn, tip, iced::widget::tooltip::Position::Bottom)
+}
+
+/// The view row's controls as icons, for the one bar of a docked window.
+/// Zoom to rectangle is in the Pan tool's menu.
+pub fn slim_controls<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
+    let popover = |p| Message::Ui(UiMsg::ToggleControlsPopover(p));
+    let open = |p| app.ui.controls_popover == Some(p);
+    let underlay = shows_underlay(app).then(|| {
+        let label = app.pages.underlay_label();
+        kit::with_id(
+            "underlay-trigger",
+            icon_switch(
+                "files",
+                None,
+                label.to_string(),
+                label != "Underlay: None" || open(ControlsPopover::Underlay),
+                popover(ControlsPopover::Underlay),
+                d,
+            ),
+        )
+    });
+    let dims = if !app.view.dimensions {
+        "Off"
+    } else if app.view.dimension_placement == DimensionPlacement::Out {
+        "Out"
+    } else {
+        "In"
+    };
+    row![
+        compact_icon_btn("minus", false, Message::Status(StatusMsg::ZoomOut), d),
+        kit::with_id(
+            "zoom-trigger",
+            chip_toggle(
+                format!("{}%", app.view.zoom_percent()),
+                None,
+                open(ControlsPopover::Zoom),
+                popover(ControlsPopover::Zoom),
+                d,
+            )
+        ),
+        compact_icon_btn("plus", false, Message::Status(StatusMsg::ZoomIn), d),
+        icon_switch(
+            "arrows-out",
+            None,
+            "Fit".to_owned(),
+            false,
+            Message::Status(StatusMsg::CenterFit),
+            d,
+        ),
+        kit::v_divider(18.0),
+    ]
+    .push(underlay)
+    .push(icon_switch(
+        "grid-four",
+        None,
+        "Grid".to_owned(),
+        app.view.grid,
+        Message::Status(StatusMsg::ToggleGrid),
+        d,
+    ))
+    .push(kit::with_id(
+        "rulers",
+        icon_switch(
+            "ruler",
+            None,
+            "Ruler".to_owned(),
+            app.view.rulers,
+            Message::Ui(UiMsg::ToggleRulers),
+            d,
+        ),
+    ))
+    .push(icon_switch(
+        "magnet",
+        None,
+        "Snap".to_owned(),
+        app.view.snap,
+        Message::Status(StatusMsg::ToggleSnap),
+        d,
+    ))
+    .push(kit::with_id(
+        "pitch-trigger",
+        kit::tooltip(
+            chip_toggle(
+                app.view.pitch_label(),
+                None,
+                open(ControlsPopover::Snap) || app.view.area_snap,
+                popover(ControlsPopover::Snap),
+                d,
+            ),
+            "Snap distance and angle",
+            iced::widget::tooltip::Position::Bottom,
+        ),
+    ))
+    .push(kit::with_id(
+        "display-trigger",
+        icon_switch(
+            "funnel",
+            None,
+            "Display".to_owned(),
+            app.view.filter_open,
+            Message::Status(StatusMsg::ToggleFilter),
+            d,
+        ),
+    ))
+    .push(icon_switch(
+        "arrows-horizontal",
+        Some(dims.to_owned()),
+        format!("Dimensions: {dims}"),
+        app.view.dimensions,
+        Message::Status(StatusMsg::CycleDimensions),
+        d,
+    ))
+    .push(north_chip(app, d))
+    .spacing(2)
+    .align_y(Alignment::Center)
+    .into()
+}
+
 /// Fixed Wide view row: zoom and Fit on the left, display/snap controls on
 /// the right, sitting between the document bar and the canvas/right panel.
 pub fn view_row<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     let chrome = DrawingChrome::for_app(app);
-    let show_underlay = app.pages.len() > 1 || app.pages.underlay_label() != "Underlay: None";
+    let show_underlay = shows_underlay(app);
     let show_underlay_chip = show_underlay && app.window_size.width >= 1160.0;
 
     let mut left = row![bounded_pill(
@@ -91,13 +278,13 @@ pub fn view_row<'a>(app: &'a App, d: Density) -> Element<'a, Message> {
     // The options scroll where the row is too narrow, so that what follows
     // them stays in view.
     let others = match d {
-        Density::Comfortable => 290.0,
+        Density::Comfortable | Density::Slim => 290.0,
         Density::Touch => 425.0,
     };
     let ledger = if app.symbol_edit_session.is_some() {
         0.0
     } else {
-        app.ui.effective_ledger_width()
+        crate::ui::layout::areas_width(app)
     };
     let snap_w = (app.window_size.width - ledger - others).clamp(120.0, 520.0);
     let mut right = row![
@@ -251,7 +438,7 @@ pub fn bars_layer<'a>(app: &'a App) -> Element<'a, Message> {
             })
             .into();
     }
-    let show_underlay = app.pages.len() > 1 || app.pages.underlay_label() != "Underlay: None";
+    let show_underlay = shows_underlay(app);
     let metrics = top_layout_metrics(app, show_underlay);
     let ruler_inset = metrics.ruler_inset;
 

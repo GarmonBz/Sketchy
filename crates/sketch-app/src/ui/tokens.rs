@@ -253,6 +253,9 @@ pub enum Density {
     #[default]
     Comfortable,
     Touch,
+    /// The mouse size in the full layout of a docked window, whose height is
+    /// scarce. Never a setting: `layout::density` picks it.
+    Slim,
 }
 
 impl Density {
@@ -260,6 +263,7 @@ impl Density {
         match self {
             Density::Comfortable => 44.0,
             Density::Touch => 56.0,
+            Density::Slim => 36.0,
         }
     }
 
@@ -267,6 +271,7 @@ impl Density {
         match self {
             Density::Comfortable => 36.0,
             Density::Touch => 48.0,
+            Density::Slim => 28.0,
         }
     }
 
@@ -274,6 +279,7 @@ impl Density {
         match self {
             Density::Comfortable => 32.0,
             Density::Touch => 44.0,
+            Density::Slim => 26.0,
         }
     }
 
@@ -281,6 +287,7 @@ impl Density {
         match self {
             Density::Comfortable => (62.0, 58.0),
             Density::Touch => (68.0, 68.0),
+            Density::Slim => (34.0, 32.0),
         }
     }
 
@@ -288,18 +295,23 @@ impl Density {
         match self {
             Density::Comfortable => 28.0,
             Density::Touch => 48.0,
+            Density::Slim => 26.0,
         }
     }
 
     /// The Areas panel opens at the narrowest it can be dragged to.
     pub const fn ledger_w(self) -> f32 {
-        super::ledger::MIN_W
+        match self {
+            Density::Comfortable | Density::Touch => super::ledger::MIN_W,
+            Density::Slim => super::ledger::SLIM_MIN_W,
+        }
     }
 
     pub const fn inspector_w(self) -> f32 {
         match self {
             Density::Comfortable => 280.0,
             Density::Touch => 320.0,
+            Density::Slim => 232.0,
         }
     }
 
@@ -307,6 +319,7 @@ impl Density {
         match self {
             Density::Comfortable => 20.0,
             Density::Touch => 22.0,
+            Density::Slim => 18.0,
         }
     }
 }

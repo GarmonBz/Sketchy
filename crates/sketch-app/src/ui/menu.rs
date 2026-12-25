@@ -328,7 +328,7 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
             .height(Length::Fill)
             .padding(match size_class {
                 SizeClass::Wide | SizeClass::Medium => Padding {
-                    top: d.bar_h() + 4.0,
+                    top: crate::ui::layout::density(app).bar_h() + 4.0,
                     left: SPACE_3,
                     right: SPACE_3,
                     bottom: SPACE_3,
@@ -355,7 +355,7 @@ pub fn layer<'a>(app: &'a App) -> Option<Element<'a, Message>> {
 fn row_h(d: Density) -> f32 {
     match d {
         Density::Touch => d.row_h(),
-        Density::Comfortable => d.row_h().min(32.0),
+        Density::Comfortable | Density::Slim => d.row_h().min(32.0),
     }
 }
 

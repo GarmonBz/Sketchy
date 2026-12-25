@@ -136,6 +136,10 @@ pub enum Msg {
 #[derive(Debug)]
 pub struct UiState {
     pub density: Density,
+    /// The window sits inside another program's window.
+    pub docked: bool,
+    /// A second look at whether it does is on its way.
+    pub docked_check_waits: bool,
     pub gallery: bool,
     pub gallery_input: String,
     pub ledger_open: bool,
@@ -187,6 +191,8 @@ impl Default for UiState {
             .unwrap_or(false);
         Self {
             density: Density::Comfortable,
+            docked: false,
+            docked_check_waits: false,
             gallery,
             gallery_input: "24'-6\"".to_owned(),
             ledger_open: false,
@@ -231,11 +237,6 @@ impl Default for UiState {
 }
 
 impl UiState {
-    /// Active width of the Wide docked ledger in logical pixels.
-    pub fn effective_ledger_width(&self) -> f32 {
-        self.ledger_width.unwrap_or_else(|| self.density.ledger_w())
-    }
-
     /// True when any Next shell overlay (menu, slide-over, or sheet) is open.
     pub fn has_open_overlays(&self) -> bool {
         self.ledger_open
@@ -338,7 +339,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
     }
 
     let size_class = SizeClass::of(app.window_size.width);
-    let d = app.ui.density;
+    // Dialogs and menus over the workspace keep the chosen size.
+    let chosen = app.ui.density;
+    let d = layout::density(app);
     let has_inspector = inspector::is_available(app);
 
     let editing_symbol = app.symbol_edit_session.is_some();
@@ -366,7 +369,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 topbar::top_bar(app, size_class, d, has_inspector),
                 ledger_el,
                 resize_el,
-                controls::view_row(app, d),
+                if d == Density::Slim {
+                    iced::widget::Space::new().into()
+                } else {
+                    controls::view_row(app, d)
+                },
                 layout::drawing_stack(app.canvas_element(), drawing_overlays(app)),
                 right_panel,
                 tray::dock_bar(app, d),
@@ -422,13 +429,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .chain(pad::layer(app).map(kit::isolate_operate))
             .chain(insert::layer(app).map(kit::isolate_operate))
             .chain(
-                type_editor::layer(&app.ui.type_editor, app.window_size, size_class, d)
+                type_editor::layer(&app.ui.type_editor, app.window_size, size_class, chosen)
                     .map(kit::isolate_operate),
             )
-            .chain(symbol_library::layer(app, size_class, d).map(kit::isolate_operate))
-            .chain(start::layer(app, size_class, d).map(kit::isolate_operate))
+            .chain(symbol_library::layer(app, size_class, chosen).map(kit::isolate_operate))
+            .chain(start::layer(app, size_class, chosen).map(kit::isolate_operate))
             .chain(
-                dialogs::layers(app, size_class, d)
+                dialogs::layers(app, size_class, chosen)
                     .into_iter()
                     .map(kit::isolate_operate),
             )

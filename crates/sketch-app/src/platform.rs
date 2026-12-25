@@ -437,6 +437,26 @@ pub async fn save_file_as_async(
     None
 }
 
+/// Whether another program has taken this window into its own, as the
+/// Appraisal Workbench does. Nothing tells the window; its style does.
+#[cfg(windows)]
+pub fn is_docked(window: &dyn iced::window::Window) -> bool {
+    use iced::window::raw_window_handle::RawWindowHandle;
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_STYLE, WS_CHILD},
+    };
+    let Ok(handle) = window.window_handle() else {
+        return false;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return false;
+    };
+    // SAFETY: the handle belongs to the live window iced lent to this call.
+    let style = unsafe { GetWindowLongPtrW(HWND(handle.hwnd.get() as *mut _), GWL_STYLE) };
+    style as u32 & WS_CHILD.0 != 0
+}
+
 #[cfg(test)]
 mod dialog_tests {
     use super::*;
