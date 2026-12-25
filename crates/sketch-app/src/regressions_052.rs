@@ -176,3 +176,32 @@ fn the_wide_bars_keep_their_last_controls_down_to_1000() {
         }
     }
 }
+
+/// The Areas panel opens at its narrowest, where its rows leave the names room.
+#[test]
+fn the_areas_panel_opens_at_its_narrowest_and_still_reads() {
+    use crate::e2e_support::{harness_next_at, state, text_bounds};
+    use crate::ui::tokens::Density;
+    let size = iced::Size::new(1094., 536.);
+    for d in [Density::Comfortable, Density::Touch] {
+        let mut h = harness_next_at(size);
+        h.send(Message::Ui(crate::ui::Msg::SetDensity(d)));
+        crate::e2e_next::draw_closed_square(&mut h);
+        h.send(Message::LayerNewFolder);
+        h.send(Message::LayerRenameCommit);
+        let mut app = state(h);
+        assert_eq!(app.ui.effective_ledger_width(), crate::ui::ledger::MIN_W);
+        assert_eq!(canvas_rect(&app).x, crate::ui::ledger::MIN_W);
+        let folder = app.layers.items.iter().find(|l| l.is_group).unwrap();
+        let (id, name) = (folder.id.clone(), folder.name.clone());
+        let area = app.layers.items.iter().find(|l| l.area_poly_id.is_some());
+        let area = area.unwrap().id.clone();
+        let _ = app.update(Message::LayerMoveTo(area, Some(id.clone())));
+        let shown = text_bounds(&app, size, &name).unwrap();
+        assert!(shown.width >= 36., "{d:?} {name}: {shown:?}");
+        // A lock that is on shows, and takes its room.
+        let _ = app.update(Message::LayerToggleLocked(id));
+        let locked = text_bounds(&app, size, &name).unwrap();
+        assert!(locked.width < shown.width, "{d:?}: {locked:?}");
+    }
+}

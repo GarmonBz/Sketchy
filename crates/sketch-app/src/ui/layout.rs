@@ -440,8 +440,8 @@ mod tests {
         assert_eq!(
             r_wide,
             Rectangle::new(
-                iced::Point::new(264.0, 104.0),
-                iced::Size::new(1136.0, 678.0)
+                iced::Point::new(220.0, 104.0),
+                iced::Size::new(1180.0, 678.0)
             )
         );
 
@@ -466,8 +466,8 @@ mod tests {
         assert_eq!(
             r_wide_insp,
             Rectangle::new(
-                iced::Point::new(264.0, 104.0),
-                iced::Size::new(856.0, 678.0)
+                iced::Point::new(220.0, 104.0),
+                iced::Size::new(900.0, 678.0)
             )
         );
 
@@ -482,8 +482,8 @@ mod tests {
         assert_eq!(
             r_wide_touch,
             Rectangle::new(
-                iced::Point::new(300.0, 104.0),
-                iced::Size::new(980.0, 618.0)
+                iced::Point::new(220.0, 104.0),
+                iced::Size::new(1060.0, 618.0)
             )
         );
 

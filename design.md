@@ -108,7 +108,7 @@ after the first touch in a session.
 | Field and button | 32 | 44 |
 | Tray button | 62 x 58 | 68 x 68 |
 | Smallest hit target | 28 | 48 |
-| Ledger width | 264 | 300 |
+| Ledger width | 220 (the narrowest) | 220 |
 | Inspector width | 280 | 320 |
 | Icon | 20 | 22 |
 

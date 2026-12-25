@@ -665,7 +665,7 @@ fn p5_tray_and_flyouts_enter_every_mode_and_follow_shortcuts_at_four_sizes() {
     assert!(p3.exists());
 }
 
-fn draw_closed_square(
+pub(crate) fn draw_closed_square(
     harness: &mut crate::e2e_support::Harness<
         impl iced_test::program::Program<State = crate::App, Message = Message, Theme = iced::Theme>
             + 'static,
@@ -1110,7 +1110,7 @@ fn a_carried_area_row_lands_where_the_pointer_lets_go() {
         ),
         (
             "the lower half of a row further up",
-            (225.0, y_of("PORCH") + 12.0),
+            (200.0, y_of("PORCH") + 12.0),
             ["DK", "PORCH", "GLA1", "GAR"],
         ),
         (
